@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useRef, useState} from 'react';
 import {Icon} from './Icon';
 
 interface Props {
@@ -15,8 +15,13 @@ interface Props {
 export function GlassPrompt({shots, onConfirm, onCancel}: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Shots need their own carriage, which someone has to fit by hand: ask first.
+  const [carriageReady, setCarriageReady] = useState(!shots);
+  const carriageReadyAt = useRef(0);
 
   async function confirm() {
+    // This button lands where "Yes, it is" was: a double tap must not start the pour.
+    if (Date.now() - carriageReadyAt.current < 700) return;
     setBusy(true);
     setError('');
     const problem = await onConfirm();
@@ -27,13 +32,38 @@ export function GlassPrompt({shots, onConfirm, onCancel}: Props) {
     }
   }
 
+  if (!carriageReady) {
+    return (
+      <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Check the shot carriage">
+        <div className="modal modal--glass">
+          <Icon name="warning" size={64} className="modal__icon--warn" />
+          <h2 className="modal__title">Is the shot carriage installed?</h2>
+          <p className="modal__text">Without it the shots pour onto the table.</p>
+          <div className="modal__actions">
+            <button
+              className="button button--primary button--xl"
+              onClick={() => {
+                carriageReadyAt.current = Date.now();
+                setCarriageReady(true);
+              }}>
+              Yes, it is
+            </button>
+            <button className="button button--lg" onClick={onCancel}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Check the glass">
       <div className="modal modal--glass">
         <Icon name="glass" size={64} className="modal__icon" />
         <h2 className="modal__title">{shots ? 'Set the shot glasses' : 'Set your glass'}</h2>
         <p className="modal__text">
-          {shots ? 'Put five shot glasses on the belt, then tap the button.' : 'Put your glass on the platform, then tap the button.'}
+          {shots ? 'Put five shot glasses on the carriage, then tap the button.' : 'Put your glass on the platform, then tap the button.'}
         </p>
         {error && (
           <p className="notice notice--error" role="alert">
