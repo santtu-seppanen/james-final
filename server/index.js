@@ -13,6 +13,7 @@ var exec = require("child_process").exec;
 var aiModule = require("./ai");
 var shots = require("./shots");
 var pourOrderModule = require("./pourOrder");
+var actuatorModule = require("./actuator");
 var path = require("path");
 // Live, mutable state (bottle levels, saved recipes, usage metrics) lives
 // outside the git-tracked directory when JAMES_DATA_DIR is set, so that
@@ -31,6 +32,14 @@ const { networkInterfaces } = require("os");
 const nets = networkInterfaces();
 var bottles = [];
 var recipes = {};
+// The glass carriage. With "enabled": false in actuator_config.json James
+// pours exactly as he did without one.
+const actuatorDataDir = process.env.JAMES_DATA_DIR ? path.resolve(DATA_DIR) : "";
+const actuator = actuatorModule.loadConfig(actuatorDataDir);
+const actuatorDriver = actuatorModule.createDriver({ dataDir: actuatorDataDir });
+let actuatorParked = false; // true once a trip has ended at home
+let actuatorBusy = false;
+let pouringUntil = 0;
 const socketName = "servoState";
 // ****** Metrics variables ******
 // Kept locally in metrics.json (read by the separate cloud sync process, which reports to the
@@ -213,6 +222,9 @@ app.post("/drinkme", (req, res) => {
     recipe = recipes[req.body.drink];
   }
 
+  const problem = actuatorProblem();
+  if (problem) return res.json(JSON.stringify({ success: false, pourTime: 0, error: problem }));
+
   const totalPourTime = pourDrink(recipe);
   if (totalPourTime == 0) {
     res.json(JSON.stringify({ success: false, pourTime: totalPourTime }));
@@ -234,7 +246,37 @@ app.post("/shots", (req, res) => {
   if (!shots.shotBottles(bottles, shots.SHOT_COUNT).some((c) => c.slot === choice.slot)) {
     return res.status(400).json(JSON.stringify({ success: false, error: "Not enough left in " + choice.bottle.name }));
   }
+  const problem = actuatorProblem();
+  if (problem) return res.json(JSON.stringify({ success: false, pourTime: 0, error: problem }));
+  if (actuator.enabled && !actuatorModule.shotPositions(actuator, choice.slot, shots.SHOT_COUNT)) {
+    return res.json(JSON.stringify({ success: false, pourTime: 0, error: "Shot mode isn't set up for this bottle" }));
+  }
   res.json(JSON.stringify({ success: true, pourTime: pourShots(choice.slot) }));
+});
+
+// The power button on the kiosk. Only the Pi's own browser may use it: the
+// server listens on the whole network.
+app.post("/api/shutdown", (req, res) => {
+  const from = String(req.socket.remoteAddress || "").replace(/^::ffff:/, "");
+  if (from !== "127.0.0.1" && from !== "::1") {
+    return res.status(403).json({ error: "Only from the touchscreen" });
+  }
+  if (actuatorBusy || Date.now() < pouringUntil) {
+    return res.status(409).json({ error: "James is still pouring" });
+  }
+  console.log("Shutting down");
+  if (saveBottlesTimer) {
+    clearTimeout(saveBottlesTimer);
+    saveBottlesTimer = null;
+    writeBottles();
+  }
+  exec("sudo -n systemctl poweroff", (err) => {
+    if (err) {
+      console.log("Could not shut down: " + err);
+      return res.status(500).json({ error: "Could not shut down" });
+    }
+    res.json({ success: true });
+  });
 });
 
 app.post("/api/generate-drink", (req, res) => {
@@ -293,8 +335,58 @@ app.post("/api/save-recipe", (req, res) => {
   res.json({ id, friendlyname: name });
 });
 
-function pourDrink(recipe) {
+// Why the actuator can't take a new pour right now, or null.
+function actuatorProblem() {
+  if (!actuator.enabled) return null;
+  if (actuatorBusy) return "James is still pouring";
+  const problem = actuatorModule.configProblem(actuator, Object.keys(servos).length);
+  if (!problem) return null;
+  console.log("actuator_config.json: " + problem);
+  return "The glass carriage isn't set up yet";
+}
+
+// Pours by carrying the glass to each optic. Returns the estimated time.
+function pourWithActuator(stops) {
+  const total = actuatorModule.estimateMs(actuator, stops, pourTimeoutMs, actuatorParked);
+  const servoState = servos_off();
+  actuatorBusy = true;
+  actuatorParked = false;
   toggleLed(1);
+
+  const dose = (stop, openMs) =>
+    new Promise((resolve) => {
+      bottles[stop.slot].capacity = bottles[stop.slot].capacity - bottles[stop.slot].serving;
+      saveBottlesSoon();
+      openServo(stop.slot, openMs);
+      servoState[stop.slot] = true;
+      io.emit(socketName, { servos: servoState });
+      setTimeout(() => {
+        servoState[stop.slot] = false;
+        io.emit(socketName, { servos: servoState, bottles: bottles });
+        sendBottlesUpdateDashboard();
+        resolve();
+      }, pourTimeoutMs);
+    });
+
+  const finish = () => {
+    actuatorBusy = false;
+    toggleLed(0);
+  };
+  actuatorModule
+    .runTrip({ config: actuator, driver: actuatorDriver, stops: stops, dose: dose })
+    .then(() => {
+      actuatorParked = true;
+      finish();
+    })
+    .catch((err) => {
+      console.log("Pour stopped: " + err.message);
+      finish();
+      io.emit(socketName, { servos: servos_off(), pourError: err.message });
+    });
+  return total;
+}
+
+function pourDrink(recipe) {
   var servoState = [false, false, false, false, false, false, false, false];
   let totalPourCount = 1;
   if (recipe) {
@@ -319,6 +411,19 @@ function pourDrink(recipe) {
     // mixers are poured by hand, even if a bottle of it is loaded.
     const plan = pourOrderModule.planPour(recipe.ingredients, bottles);
     totalPourCount = plan.totalSlots;
+    if (actuator.enabled && plan.steps.length > 0) {
+      plan.steps.forEach((step) => {
+        alcoholServed += step.pours * bottles[step.slot].serving;
+      });
+      return pourWithActuator(
+        plan.steps.map((step) => ({
+          slot: step.slot,
+          positionMm: actuator.slotPositionsMm[step.slot],
+          doses: actuatorDoses(step.pours),
+        })),
+      );
+    }
+    toggleLed(1);
     plan.steps.forEach((step) => {
       const bottle = bottles[step.slot];
       const i = step.slot;
@@ -347,6 +452,7 @@ function pourDrink(recipe) {
     });
     console.log(servoState);
     const totalPourTime = totalPourCount * pourTimeoutMs;
+    pouringUntil = Date.now() + totalPourTime;
 
     setTimeout(() => {
       toggleLed(0);
@@ -358,7 +464,14 @@ function pourDrink(recipe) {
   }
 }
 
-// Moving the belt one glass along isn't wired to any hardware yet. Set
+// How long to hold the optic open for each dose; a part dose is held shorter.
+function actuatorDoses(pours) {
+  const doses = [];
+  for (let left = pours; left > 0; left--) doses.push(left < 1 ? left * 4000 : 4000);
+  return doses;
+}
+
+// Without the actuator: moving the belt one glass along isn't wired to any hardware yet. Set
 // JAMES_BELT_CMD in .env to a shell command that does it; JAMES_BELT_MS is
 // how long that move takes (default 3000).
 const beltMs = Number(process.env.JAMES_BELT_MS) || 3000;
@@ -368,6 +481,13 @@ function advanceBelt() {
 }
 
 function pourShots(slot) {
+  if (actuator.enabled) {
+    return pourWithActuator(
+      actuatorModule
+        .shotPositions(actuator, slot, shots.SHOT_COUNT)
+        .map((positionMm) => ({ slot: slot, positionMm: positionMm, doses: [4000] })),
+    );
+  }
   const plan = shots.planShots({ slotMs: pourTimeoutMs, beltMs: beltMs });
   var servoState = servos_off();
   toggleLed(1);
@@ -386,6 +506,7 @@ function pourShots(slot) {
   });
   plan.belts.forEach((at) => setTimeout(advanceBelt, at));
   setTimeout(() => toggleLed(0), plan.totalMs);
+  pouringUntil = Date.now() + plan.totalMs;
   return plan.totalMs;
 }
 
@@ -542,14 +663,18 @@ function saveBottlesSoon() {
   if (saveBottlesTimer) return;
   saveBottlesTimer = setTimeout(() => {
     saveBottlesTimer = null;
-    const tmp = bottlesConfig + ".tmp";
-    try {
-      fs.writeFileSync(tmp, JSON.stringify(bottles));
-      fs.renameSync(tmp, bottlesConfig);
-    } catch (e) {
-      console.log("Could not save bottle levels: " + e);
-    }
+    writeBottles();
   }, 1000);
+}
+
+function writeBottles() {
+  const tmp = bottlesConfig + ".tmp";
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(bottles));
+    fs.renameSync(tmp, bottlesConfig);
+  } catch (e) {
+    console.log("Could not save bottle levels: " + e);
+  }
 }
 
 function checkBottleName(bottleName, ingredientName) {

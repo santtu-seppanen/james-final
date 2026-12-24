@@ -545,6 +545,7 @@ img {
   min-height: 0;
   touch-action: none; /* the ring handles every drag itself */
   overflow: visible; /* drinks may run past the edges; the screen clips them */
+  isolation: isolate; /* keeps the cards' z-index below the dialogs */
 }
 
 .orbit__card {
@@ -2373,6 +2374,13 @@ img {
   gap: 8px;
   font-size: 16px;
   white-space: nowrap;
+}
+
+.home__top .pill--power {
+  width: 56px;
+  padding: 0;
+  justify-content: center;
+  background: var(--surface-3);
 }
 
 .pill--shot {

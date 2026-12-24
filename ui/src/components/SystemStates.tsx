@@ -49,3 +49,30 @@ export function LoadingScreen() {
     </div>
   );
 }
+
+// The glass carriage stopped mid-pour. The pour is over, whatever was planned.
+export function PourStoppedScreen({message, onHome}: {message: string; onHome: () => void}) {
+  return (
+    <div className="system-screen" role="alert">
+      <Icon name="warning" size={96} className="system-screen__icon" />
+      <h1 className="system-screen__title">Pour stopped</h1>
+      <p className="system-screen__text">{message}</p>
+      <button className="button button--primary button--xl" onClick={onHome}>
+        <Icon name="home" /> Back to the menu
+      </button>
+    </div>
+  );
+}
+
+// Shown from the moment the Pi accepts the shutdown until the screen goes dark.
+export function ShuttingDownScreen() {
+  return (
+    <div className="system-screen" role="status">
+      <Icon name="power" size={96} className="system-screen__icon" />
+      <h1 className="system-screen__title">Shutting down…</h1>
+      <p className="system-screen__text">
+        Wait until the screen is dark and the Pi’s green light has stopped blinking, then switch off the power.
+      </p>
+    </div>
+  );
+}

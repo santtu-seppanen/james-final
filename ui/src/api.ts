@@ -85,6 +85,14 @@ export function saveRecipe(name: string, recipe: Recipe): Promise<{id: string; f
   });
 }
 
+export function shutDown(): Promise<void> {
+  return fetch(API_BASE + '/api/shutdown', {method: 'POST'}).then(async (response) => {
+    if (response.ok) return;
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.error || 'Could not shut down');
+  });
+}
+
 export function getVersion(): Promise<{version: string}> {
   return fetch(API_BASE + '/api/version').then((r) => r.json());
 }

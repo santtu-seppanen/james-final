@@ -17,6 +17,7 @@ interface Props {
   onShotMode: (on: boolean) => void;
   // Starts the pour flow (which first asks for the glass).
   onPour: (recipe: Recipe) => void;
+  onPower: () => void;
 }
 
 // The AI bartender is one more stop on the ring: pour it and James invents a drink.
@@ -32,7 +33,7 @@ const AI_ITEM: Recipe = {
 const SPIN_MS = 4000; // the ring turns by itself ...
 const PAUSE_MS = 12000; // ... except for this long after someone touches it
 
-export function HomeScreen({bottles, recipes, focusDrink, onInvent, shotMode, onShotMode, onPour}: Props) {
+export function HomeScreen({bottles, recipes, focusDrink, onInvent, shotMode, onShotMode, onPour, onPower}: Props) {
   const [index, setIndex] = useState(() =>
     Math.max(0, recipes.filter((r) => availability(r, bottles).pourable).findIndex((r) => r.name === focusDrink)),
   );
@@ -94,6 +95,9 @@ export function HomeScreen({bottles, recipes, focusDrink, onInvent, shotMode, on
             ))}
           </span>
           Shot mode
+        </button>
+        <button className="pill pill--power" onClick={onPower} aria-label="Shut down James">
+          <Icon name="power" size={24} />
         </button>
       </div>
 

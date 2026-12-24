@@ -40,7 +40,7 @@
 4. Each cycle calls `openServo()`, which shells out to `servoblaster`
    (`/dev/servoblaster`) via `child_process.exec` to move the GPIO-driven
    servo that tips a bottle, then closes it again after `openTime`.
-   `servos_config.json` maps bottle slot index → GPIO pin.
+   `servos_config.json` maps bottle slot index → GPIO pin (see Wiring).
 5. While pouring, the backend emits `servoState` events over the socket so
    the UI can animate which bottle is currently active, and decrements
    `bottle.capacity` in memory so the UI can warn when a bottle is running low.
@@ -50,6 +50,69 @@
    `*_config.json` files.
 7. `metrics.json` (drinks served, alcohol poured) is written on every pour
    and reported to the cloud by `server/cloud-sync.js` — see below.
+
+### Wiring (Raspberry Pi 3 Model B)
+
+| Part | Physical pin | BCM | Driven by |
+|---|---|---|---|
+| Servo 1 / slot 0 | 29 | 5 | ServoBlaster |
+| Servo 2 / slot 1 | 31 | 6 | ServoBlaster |
+| Servo 3 / slot 2 | 33 | 13 | ServoBlaster |
+| Servo 4 / slot 3 | 35 | 19 | ServoBlaster |
+| Servo 5 / slot 4 | 37 | 26 | ServoBlaster |
+| Servo 6 / slot 5 | 32 | 12 | ServoBlaster |
+| Stepper STEP | 11 | 17 | `server/actuator.py` |
+| Stepper DIR | 13 | 27 | `server/actuator.py` |
+| Stepper ENABLE | 15 | 22 | `server/actuator.py` |
+| Limit switch HOME (NC) | 16 | 23 | `server/actuator.py` |
+| Limit switch END (NC) | 18 | 24 | `server/actuator.py` |
+| Display +5 V / GND | 4 / 6 | - | - |
+| Common ground | 34 | - | - |
+
+ServoBlaster's default pins overlap the stepper and limit switch pins, so
+it must be started with `--p1pins=29,31,33,35,37,32`. `scripts/setup-pi.sh`
+sets that from `servos_config.json`; run it again on the Pi whenever the
+servo pins change (`deploy.sh` does not do it).
+
+`openServo()` turns odd slots (1, 3, 5) the opposite way from even slots,
+so each servo has to be on the slot that matches how it is mounted.
+
+### The glass carriage (linear actuator)
+
+With `"enabled": true` in `server/actuator_config.json` the glass starts from
+its home position, visits the optic of each ingredient and comes back.
+`server/actuator.js` plans the trip; `server/actuator.py` steps the PiBot
+TMC5160 (STEP/DIR/EN, EN active low, logic jumper on 3.3 V). An optic opens
+only after the driver has confirmed the position, and the glass waits the full
+8 s cycle before it moves on. If anything fails the pour stops, the motor is
+let go and the screen says so. Every pour starts by finding the HOME switch.
+
+It is off by default: James then pours without moving the glass, as before.
+
+To calibrate, on the Pi (motor free to move, a hand on the 24 V switch):
+
+1. `sudo systemctl stop james`
+2. `cp -n ~/james-final/server/actuator_config.json ~/james-data/` and edit
+   the copy. It overrides the committed file and deploys leave it alone.
+3. `JAMES_DATA_DIR=~/james-data python3 ~/james-final/server/actuator.py`, then type:
+   - `home`: it must go towards the HOME switch. If not, type `stop` and set
+     `invertDir` to `true`.
+   - `move 100`: measure the real distance from the switch position. New
+     `stepsPerMm` = old value x 100 / measured mm. Restart the program.
+   - `move <mm>` to each optic; write the positions, in slot order, in
+     `slotPositionsMm`.
+4. Set `"enabled": true` and `sudo systemctl start james`.
+
+`stepsPerMm` 40 is only a guess (8 microsteps, 40 mm of belt per turn).
+`useEndSwitch: false` runs without the END switch; an unconnected END input
+reads as pressed. `shotSpacingMm` is the distance between shot glasses on the
+carriage (negative if they trail the other way); without it shot mode is refused.
+
+### Shutting down
+
+The power button on the home screen asks first, then runs `systemctl
+poweroff` through `POST /api/shutdown`, which only answers the Pi itself and
+refuses while pouring. Starting again takes a power cycle.
 
 ### AI-generated drinks
 

@@ -48,4 +48,6 @@ export interface ServoStateEvent {
   buttonsDisabled?: boolean;
   // Emitted by a future /api/estop (issue #9). Never sent today.
   estop?: boolean;
+  // The glass carriage failed mid-pour; nothing more is poured.
+  pourError?: string;
 }

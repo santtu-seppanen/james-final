@@ -11,7 +11,8 @@ import {HomeScreen} from './components/HomeScreen';
 import {PouringScreen} from './components/PouringScreen';
 import {DoneScreen} from './components/DoneScreen';
 import {GlassPrompt} from './components/GlassPrompt';
-import {LoadingScreen, LockedScreen, OfflineScreen} from './components/SystemStates';
+import {ShutdownPrompt} from './components/ShutdownPrompt';
+import {LoadingScreen, LockedScreen, OfflineScreen, PourStoppedScreen, ShuttingDownScreen} from './components/SystemStates';
 
 // The whole guest flow: home (the ring + Pour) -> pouring (first asking for
 // the glass, then the countdown) -> done -> home. An AI drink gets a page
@@ -46,6 +47,9 @@ export default function App() {
   const [focusDrink, setFocusDrink] = useState<string | null>(null); // menu id the ring opens on
   const [shotMode, setShotMode] = useState(false);
   const [pour, setPour] = useState<{result: PourResult; show: boolean} | null>(null);
+  const [pourError, setPourError] = useState<string | null>(null);
+  const [askShutdown, setAskShutdown] = useState(false);
+  const [shuttingDown, setShuttingDown] = useState(false);
   const socketRef = useRef<Socket | null>(null);
 
   useEffect(() => {
@@ -77,6 +81,7 @@ export default function App() {
       if (data.servos) setServos(data.servos);
       if (data.bottles) setBottles(data.bottles);
       if (data.drinks) setRecipes(data.drinks);
+      if (data.pourError) setPourError(data.pourError);
       if (typeof data.estop === 'boolean') setLocked(data.estop);
       setLoaded(true);
       markOnline();
@@ -132,6 +137,7 @@ export default function App() {
   }
 
   function goHome() {
+    setPourError(null);
     setSelectedDrink(null);
     setPour(null);
     setView('home');
@@ -142,6 +148,7 @@ export default function App() {
   function beginPour(recipe: Recipe) {
     setSelectedDrink(recipe);
     setPour(null);
+    setPourError(null);
     setView('pouring');
   }
 
@@ -162,8 +169,16 @@ export default function App() {
     }
   }
 
+  if (shuttingDown) {
+    return <ShuttingDownScreen />;
+  }
+
   if (locked) {
     return <LockedScreen onClear={() => setLocked(false)} />;
+  }
+
+  if (pourError && selectedDrink) {
+    return <PourStoppedScreen message={humanPourError(pourError)} onHome={goHome} />;
   }
 
   // A pour already running on the Pi finishes on its own - keep showing
@@ -216,15 +231,21 @@ export default function App() {
   }
 
   return (
-    <HomeScreen
-      bottles={bottles}
-      recipes={recipes}
-      focusDrink={focusDrink}
-      onInvent={inventDrink}
-      shotMode={shotMode}
-      onShotMode={setShotMode}
-      onPour={beginPour}
-    />
+    <>
+      <HomeScreen
+        bottles={bottles}
+        recipes={recipes}
+        focusDrink={focusDrink}
+        onInvent={inventDrink}
+        shotMode={shotMode}
+        onShotMode={setShotMode}
+        onPour={beginPour}
+        onPower={() => setAskShutdown(true)}
+      />
+      {askShutdown && (
+        <ShutdownPrompt onStarted={() => setShuttingDown(true)} onCancel={() => setAskShutdown(false)} />
+      )}
+    </>
   );
 }
 
