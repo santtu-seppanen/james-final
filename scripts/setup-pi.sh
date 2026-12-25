@@ -117,7 +117,7 @@ $REPO_DIR/*.log {
 }
 EOF
 
-sudo systemctl enable james.service james-sync.service kiosk.service james-fast-image.service run-jamesfast.mount
+sudo systemctl enable james.service james-sync.service kiosk.service james-fast-image.service james-wifi.service run-jamesfast.mount
 sudo systemctl enable --now james-update.timer
 sudo systemctl set-default graphical.target > /dev/null 2>&1
 echo "Done. Now: sudo reboot"

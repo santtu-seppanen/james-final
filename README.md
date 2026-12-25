@@ -158,6 +158,10 @@ minute and at once when the Pi gets an address; the kiosk shows changes a
 second later. What makes it quick: one bundled file for the server, WPE instead
 of Chromium, and a compressed copy of the big binaries (`scripts/fast-image.sh`).
 
+A mark in the corner of the menu tells when there is no internet
+(`server/network.js`). Now and then the Wi-Fi chip fails to start;
+`scripts/wifi-rescue.sh` notices and restarts it.
+
 The Pi has no clock of its own. Pours made before the network has told the time
 carry the uptime instead (`server/clock.js`), and are sent with their real time
 once it is known.
