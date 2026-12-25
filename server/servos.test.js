@@ -28,12 +28,27 @@ test('turns the servo on the right pin and stops the pulses after a while', () =
     'pwmchip1/pwm0/enable=1',
   ]);
   fs.written.length = 0;
-  jest.advanceTimersByTime(1500);
-  servos.move(13, 1800); // a new move starts the wait over
-  jest.advanceTimersByTime(1500);
-  expect(fs.written).toEqual(['pwmchip1/pwm0/duty_cycle=1800000', 'pwmchip1/pwm0/enable=1']);
-  jest.advanceTimersByTime(500);
-  expect(fs.written.pop()).toBe('pwmchip1/pwm0/enable=0');
+  jest.advanceTimersByTime(1501);
+  servos.move(13, 1800); // one ms into a pulse: not now ...
+  expect(fs.written).toEqual([]);
+  jest.advanceTimersByTime(10); // ... but in the quiet part after it
+  expect(fs.written).toEqual(['pwmchip1/pwm0/duty_cycle=1800000']);
+  jest.advanceTimersByTime(1990); // the new move started the wait over
+  expect(fs.written).toHaveLength(1);
+  jest.advanceTimersByTime(40);
+  expect(fs.written.slice(1)).toEqual(['pwmchip1/pwm0/enable=0']);
+  jest.useRealTimers();
+});
+
+test('only the last of two quick moves counts', () => {
+  jest.useFakeTimers();
+  const fs = sysfs([5]);
+  const servos = createServos({fs});
+  servos.move(5, 2000);
+  servos.move(5, 1800);
+  servos.move(5, 1300);
+  jest.advanceTimersByTime(100);
+  expect(fs.written.filter((w) => w.includes('duty'))).toEqual(['pwmchip0/pwm0/duty_cycle=2000000', 'pwmchip0/pwm0/duty_cycle=1300000']);
   jest.useRealTimers();
 });
 

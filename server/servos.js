@@ -4,14 +4,18 @@
 const fs = require('fs');
 
 const ROOT = '/sys/class/pwm';
-const PERIOD_NS = 20000000; // 50 Hz, what servos expect
+const PERIOD_MS = 20; // 50 Hz, what servos expect
+const QUIET_MS = 11; // into the period: every pulse is over long before
 const IDLE_MS = 2000; // then the pulses stop, so a servo at rest doesn't buzz
 
 function createServos(options) {
   const files = (options && options.fs) || fs;
-  const wait = (options && options.setTimeout) || setTimeout;
+  const wait = (options && options.setTimeout) || ((...args) => setTimeout(...args));
+  const now = () => performance.now();
   const channels = {}; // BCM pin -> pwm directory
-  const idle = {}; // BCM pin -> timer
+  const idle = {}; // BCM pin -> timer that ends the pulses
+  const pending = {}; // BCM pin -> timer of a change waiting for its moment
+  const startedAt = {}; // BCM pin -> when its first pulse began; none while at rest
 
   // Each overlay instance is a pwmchip of its own; the device tree says which
   // pin it drives: <controller, pin, flags>, 4 bytes each.
@@ -37,31 +41,46 @@ function createServos(options) {
     if (channels[pin]) return channels[pin];
     const chip = chipFor(pin);
     if (!files.existsSync(chip + '/pwm0')) files.writeFileSync(chip + '/export', '0');
-    files.writeFileSync(chip + '/pwm0/period', String(PERIOD_NS));
+    files.writeFileSync(chip + '/pwm0/period', String(PERIOD_MS * 1e6));
     channels[pin] = chip + '/pwm0';
     return channels[pin];
+  }
+
+  // The driver starts a new period at once when it is changed. In the middle of
+  // a pulse that would cut it short, and the servo would twitch: wait for the
+  // quiet part between two pulses.
+  function betweenPulses(pin, change) {
+    clearTimeout(pending[pin]);
+    if (startedAt[pin] === undefined) return change();
+    const into = (now() - startedAt[pin]) % PERIOD_MS;
+    pending[pin] = wait(change, (QUIET_MS - into + PERIOD_MS) % PERIOD_MS);
   }
 
   // Turns the servo to a pulse length in microseconds. A pin just taken into
   // use gets its permissions a moment later, hence the retries.
   function move(pin, pulseUs, triesLeft) {
     const tries = triesLeft === undefined ? 5 : triesLeft;
-    try {
-      const dir = channel(pin);
-      files.writeFileSync(dir + '/duty_cycle', String(pulseUs * 1000));
-      files.writeFileSync(dir + '/enable', '1');
-    } catch (e) {
-      if (tries > 0 && e.code) wait(() => move(pin, pulseUs, tries - 1), 100);
-      else console.log('Servo on GPIO ' + pin + ': ' + e.message);
-      return;
-    }
     clearTimeout(idle[pin]);
-    idle[pin] = wait(() => release(pin), IDLE_MS);
+    betweenPulses(pin, () => {
+      try {
+        const dir = channel(pin);
+        files.writeFileSync(dir + '/duty_cycle', String(pulseUs * 1000));
+        if (startedAt[pin] === undefined) files.writeFileSync(dir + '/enable', '1');
+        startedAt[pin] = now();
+      } catch (e) {
+        if (tries > 0 && e.code) pending[pin] = wait(() => move(pin, pulseUs, tries - 1), 100);
+        else console.log('Servo on GPIO ' + pin + ': ' + e.message);
+        return;
+      }
+      idle[pin] = wait(() => betweenPulses(pin, () => release(pin)), IDLE_MS);
+    });
   }
 
   function release(pin) {
     clearTimeout(idle[pin]);
+    clearTimeout(pending[pin]);
     if (!channels[pin]) return;
+    delete startedAt[pin];
     try {
       files.writeFileSync(channels[pin] + '/enable', '0');
     } catch (e) {
