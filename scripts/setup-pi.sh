@@ -1,77 +1,82 @@
 #!/bin/sh
-# One-time (idempotent) setup of the Pi as a single-purpose kiosk: the
-# drink server and the kiosk browser run as supervised systemd services,
-# and everything else that isn't needed is switched off so it boots fast.
-# Run on the Pi from the repo: sh scripts/setup-pi.sh
-# Originals are kept next to the edited files as *.bak-james.
+# Turns a Raspberry Pi OS Lite (Trixie, 32-bit) into James: installs what is
+# missing, sets the pins and starts the drink server and the kiosk as systemd
+# services. Safe to run again. Run on the Pi from the repo, then reboot:
+#   sh scripts/setup-pi.sh && sudo reboot
+#
+# Needs server/.env (see server/.env.example) for the cloud and the AI drinks.
 set -e
 cd "$(dirname "$0")/.."
 REPO_DIR="$(pwd)"
+CONFIG=/boot/firmware/config.txt
+CMDLINE=/boot/firmware/cmdline.txt
 
-backup() { [ -f "$1" ] && [ ! -f "$1.bak-james" ] && sudo cp "$1" "$1.bak-james"; return 0; }
+echo "Installing packages..."
+sudo apt-get update -q
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
+  chromium cage curl git xz-utils python3-rpi-lgpio fonts-roboto-unhinted
+
+# Node 22 is the last one nodejs.org builds for 32-bit ARM.
+if ! node -v 2> /dev/null | grep -q '^v22'; then
+  echo "Installing Node 22..."
+  dir=$(mktemp -d)
+  url=https://nodejs.org/dist/latest-v22.x
+  sum=$(curl -fsS $url/SHASUMS256.txt | grep 'linux-armv7l.tar.xz$')
+  curl -fsS -o "$dir/${sum##* }" "$url/${sum##* }"
+  (cd "$dir" && echo "$sum" | sha256sum -c)
+  sudo tar xJf "$dir/${sum##* }" -C /usr/local --strip-components=1 --no-same-owner \
+    --exclude='*/CHANGELOG.md' --exclude='*/README.md' --exclude='*/LICENSE'
+  rm -r "$dir"
+fi
+
+echo "Setting the pins..."
+# Everything James needs is between these two marks and rewritten every time.
+sudo sed -i '/^# >>> James/,/^# <<< James/d; /^# Keeps the stepper driver/d; /^gpio=22=op,dh/d' $CONFIG
+{
+  echo '# >>> James (written by scripts/setup-pi.sh)'
+  echo '[all]'
+  echo 'disable_splash=1'
+  echo 'boot_delay=0'
+  echo "# The stepper driver's EN is active low: high keeps the motor off."
+  echo 'gpio=22=op,dh'
+  echo '# Shutdown button between pins 18 (GPIO 24) and 20 (GND).'
+  echo 'dtoverlay=gpio-shutdown,gpio_pin=24,active_low=1,gpio_pull=up,debounce=200'
+  echo '# The servos: every pin in server/servos_config.json.'
+  for pin in $(grep -o ': *[0-9][0-9]*' server/servos_config.json | tr -dc '0-9\n'); do
+    echo "gpio=$pin=op,dl"
+    echo "dtoverlay=pwm-gpio,gpio=$pin"
+  done
+  echo '# <<< James'
+} | sudo tee -a $CONFIG > /dev/null
+# No kernel messages or cursor on the guests' screen.
+for word in quiet loglevel=3 vt.global_cursor_default=0 logo.nologo; do
+  grep -qw -- "$word" $CMDLINE || sudo sed -i "1s/\$/ $word/" $CMDLINE
+done
 
 echo "Installing services..."
 sudo cp scripts/systemd/james.service scripts/systemd/kiosk.service /etc/systemd/system/
 sudo systemctl daemon-reload
 
-# ServoBlaster must only drive the servo pins. Its default pin list includes
-# P1-11/13/15 (stepper) and P1-16/18 (limit switches), so give it exactly the
-# pins in servos_config.json.
-SERVO_INIT=/etc/init.d/servoblaster
-P1PINS=$(grep -o 'P1-[0-9]*' server/servos_config.json | cut -d- -f2 | paste -sd, -)
-if [ -f "$SERVO_INIT" ] && grep -q '^OPTS="' "$SERVO_INIT"; then
-  echo "Setting ServoBlaster pins: $P1PINS"
-  # Backed up outside init.d so it isn't picked up as a second service.
-  [ -f /etc/servoblaster-init.bak-james ] || sudo cp "$SERVO_INIT" /etc/servoblaster-init.bak-james
-  sudo sed -i -e '/^OPTS="/s/ *--p1pins=[^ "]*//' -e "/^OPTS=\"/s/\"\$/ --p1pins=$P1PINS\"/" "$SERVO_INIT"
-  sudo systemctl daemon-reload
-  sudo systemctl stop servoblaster || true
-  sleep 1
-  sudo systemctl start servoblaster
-else
-  echo "ERROR: could not set the servo pins in $SERVO_INIT." >&2
-  echo "Start servod with --p1pins=$P1PINS before connecting the stepper or limit switches." >&2
-  exit 1
-fi
-
-# Services nothing here uses: web server (the drink server now serves the UI
-# itself), Bluetooth, printing, VNC, USB automount, package-update timers...
-for unit in apache2 nghttpx nginx bluetooth hciuart cups.path cups.socket cups cups-browsed \
-            triggerhappy.socket triggerhappy vncserver-x11-serviced udisks2 rsync \
-            apt-daily.timer apt-daily-upgrade.timer man-db.timer rpi-eeprom-update gldriver-test; do
+# Services nothing here uses. cloud-init has done its job on the first boot.
+sudo touch /etc/cloud/cloud-init.disabled
+for unit in bluetooth hciuart ModemManager NetworkManager-wait-online rpi-eeprom-update udisks2 \
+            serial-getty@ttyS0 getty@tty1 apt-daily.timer apt-daily-upgrade.timer man-db.timer; do
   sudo systemctl disable --now "$unit" > /dev/null 2>&1 || true
 done
 
-# The desktop session only has to provide X: no panel, no desktop, no
-# screensaver, and the kiosk browser is started by kiosk.service instead.
-for f in /etc/xdg/lxsession/LXDE-pi/autostart /etc/xdg/lxsession/LXDE/autostart; do
-  [ -f "$f" ] || continue
-  backup "$f"
-  sudo sed -i '/^@lxpanel/d; /^@pcmanfm/d; /^@xscreensaver/d; /^@chromium-browser/d; /exited_cleanly/d' "$f"
-done
+# Power saving makes the Wi-Fi slow to answer.
+printf '[connection]\nwifi.powersave=2\n' | sudo tee /etc/NetworkManager/conf.d/james.conf > /dev/null
 
-# Skip the boot splash and delay.
-backup /boot/config.txt
-grep -q '^disable_splash=' /boot/config.txt || echo 'disable_splash=1' | sudo tee -a /boot/config.txt > /dev/null
-grep -q '^boot_delay=' /boot/config.txt || echo 'boot_delay=0' | sudo tee -a /boot/config.txt > /dev/null
+{
+  crontab -l 2> /dev/null | grep -v "$REPO_DIR/"
+  echo "*/5 * * * * sh $REPO_DIR/scripts/deploy.sh >> $REPO_DIR/deploy.log 2>&1"
+  echo "* * * * * node $REPO_DIR/server/cloud-sync.js >> $REPO_DIR/cloud-sync.log 2>&1"
+} | sed '1{/^$/d}' > /tmp/james-cron
+sed -i '1iPATH=/usr/local/bin:/usr/bin:/bin' /tmp/james-cron
+awk '!/^PATH=/ || !seen++' /tmp/james-cron | crontab -
+rm /tmp/james-cron
 
-# Hold the stepper driver's EN (GPIO 22, active low) high from power-on, so the
-# motor stays off until server/actuator.py wants it.
-grep -q '^gpio=22=op,dh' /boot/config.txt || printf '[all]\ngpio=22=op,dh\n' | sudo tee -a /boot/config.txt > /dev/null
-# Shutdown button between pins 18 (GPIO 24) and 20 (GND). Handled by the kernel
-# and systemd, so it works even if the kiosk or the drink server is stuck.
-SHUTDOWN_OVERLAY='dtoverlay=gpio-shutdown,gpio_pin=24,active_low=1,gpio_pull=up,debounce=200'
-if ! grep -qxF "$SHUTDOWN_OVERLAY" /boot/config.txt; then
-  sudo sed -i '/^dtoverlay=gpio-shutdown/d' /boot/config.txt
-  printf '[all]\n%s\n' "$SHUTDOWN_OVERLAY" | sudo tee -a /boot/config.txt > /dev/null
-fi
-python3 -c 'import RPi.GPIO' 2> /dev/null || sudo apt-get install -y python3-rpi.gpio ||
-  echo "WARNING: python3-rpi.gpio is missing, the glass carriage will not work" >&2
-
-echo "Starting the drink server and the kiosk..."
-pkill -f "node $REPO_DIR/server/index.js" || true
-pkill -f chromium-browser || true
+[ -f ui/build/index.html ] || sh scripts/build.sh
 sudo systemctl enable james.service kiosk.service
-sudo systemctl restart james.service
-sudo systemctl restart kiosk.service
-echo "Done. Reboot once to check a cold start: sudo reboot"
+sudo systemctl set-default graphical.target > /dev/null 2>&1
+echo "Done. Now: sudo reboot"

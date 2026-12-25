@@ -7,16 +7,16 @@
   CRA-webpack4 app (kept no native iOS/Android use anyway — this was always
   just a web page in a Chromium kiosk).
 - `server/` — Node.js backend that runs on the Pi, drives the servos over
-  GPIO (`servoblaster`), and persists bottle/recipe config as JSON files.
+  GPIO (`server/servos.js`), and persists bottle/recipe config as JSON files.
 - `scripts/deploy.sh` — runs on the Pi via cron. Pulls this repo, and on a
   change: installs the locked backend deps, rebuilds `ui/` into `ui/build` (served
   by the drink server itself) and restarts the `james` service. The kiosk
   page notices the new version and reloads itself from the home screen.
-- `scripts/setup-pi.sh` — one-time, idempotent Pi setup: installs
-  `scripts/systemd/james.service` (drink server) and `kiosk.service`
-  (Chromium via `scripts/kiosk.sh`), both restarted automatically if they
-  die, and switches off services the kiosk doesn't use (Apache, Bluetooth,
-  CUPS, VNC, ...). Originals are kept as `*.bak-james`.
+- `scripts/setup-pi.sh` — turns a plain Raspberry Pi OS Lite (Trixie, 32-bit)
+  into James and can be run again at any time: packages, Node 22, pins in
+  `/boot/firmware/config.txt`, cron, and the `james` (drink server) and
+  `kiosk` (Chromium in Cage, `scripts/kiosk.sh`) services, both restarted
+  automatically if they die.
 - `cloud/` — Cloudflare Worker + D1 holding the device's **configuration**
   (bottles, recipes, LED/sound/show settings) as a version history, plus the
   Pi's stats, and serving the config UI. `server/cloud-sync.js` on the Pi
@@ -37,9 +37,8 @@
    (`ingredient.serving / bottle.serving`), staggering them with
    `setTimeout` so bottles don't pour simultaneously (`pourTimeoutMs = 8s`
    per cycle).
-4. Each cycle calls `openServo()`, which shells out to `servoblaster`
-   (`/dev/servoblaster`) via `child_process.exec` to move the GPIO-driven
-   servo that tips a bottle, then closes it again after `openTime`.
+4. Each cycle calls `openServo()`, which turns the servo that tips a bottle
+   (`server/servos.js`), then closes it again after `openTime`.
    `servos_config.json` maps bottle slot index → GPIO pin (see Wiring).
 5. While pouring, the backend sends `servos` events so
    the UI can animate which bottle is currently active, and decrements
@@ -55,12 +54,12 @@
 
 | Part | Physical pin | BCM | Driven by |
 |---|---|---|---|
-| Servo 1 / slot 0 | 29 | 5 | ServoBlaster |
-| Servo 2 / slot 1 | 31 | 6 | ServoBlaster |
-| Servo 3 / slot 2 | 33 | 13 | ServoBlaster |
-| Servo 4 / slot 3 | 35 | 19 | ServoBlaster |
-| Servo 5 / slot 4 | 36 | 16 | ServoBlaster |
-| Servo 6 / slot 5 | 32 | 12 | ServoBlaster |
+| Servo 1 / slot 0 | 29 | 5 | `server/servos.js` |
+| Servo 2 / slot 1 | 31 | 6 | `server/servos.js` |
+| Servo 3 / slot 2 | 33 | 13 | `server/servos.js` |
+| Servo 4 / slot 3 | 35 | 19 | `server/servos.js` |
+| Servo 5 / slot 4 | 36 | 16 | `server/servos.js` |
+| Servo 6 / slot 5 | 32 | 12 | `server/servos.js` |
 | Stepper STEP | 11 | 17 | `server/actuator.py` |
 | Stepper DIR | 13 | 27 | `server/actuator.py` |
 | Stepper ENABLE | 15 | 22 | `server/actuator.py` |
@@ -73,15 +72,14 @@
 | Limit switch HOME ground | 14 | - | - |
 
 Each LED needs its own series resistor (330 ohm). Green steady = ready, green
-blinking = pouring, red = fault: the last pour was cut short, ServoBlaster is
-not running or the carriage is on but not calibrated. The reason is in the log
+blinking = pouring, red = fault: the last pour was cut short, a servo pin
+has no PWM or the carriage is on but not calibrated. The reason is in the log
 (`journalctl -u james`). Red after a cut-short pour goes out with the next pour
 that works, or a restart. Both off = the drink server is not running.
 
-ServoBlaster's default pins overlap the stepper and limit switch pins, so
-it must be started with `--p1pins=29,31,33,35,36,32`. `scripts/setup-pi.sh`
-sets that from `servos_config.json`; run it again on the Pi whenever the
-servo pins change (`deploy.sh` does not do it).
+The servo pulses come from the kernel's `pwm-gpio` driver, one overlay for each
+pin. `scripts/setup-pi.sh` writes them from `servos_config.json` (BCM numbers);
+run it again and reboot whenever the servo pins change (`deploy.sh` does not).
 
 `openServo()` turns odd slots (1, 3, 5) the opposite way from even slots,
 so each servo has to be on the slot that matches how it is mounted.
@@ -133,8 +131,7 @@ power cycle.
 The "✨ Surprise me" button just picks a random drink from the current menu
 (client-side, no AI). The "🤖 AI drink" button next to it calls `POST /api/generate-drink`
 (`server/ai.js`), which asks Claude (Anthropic API, called directly over
-HTTPS — not the official SDK, since the Pi's server runtime predates it,
-see below) for a cocktail using only the bottles currently loaded, in
+HTTPS) for a cocktail using only the bottles currently loaded, in
 multiples of each bottle's own pour size. The response is validated
 server-side (`validateRecipe`, unit-tested in `server/ai.test.js`) before
 it's handed back, and again when it's actually poured — an AI recipe is
@@ -152,23 +149,19 @@ outside this git checkout entirely, so `scripts/deploy.sh`'s `git reset
 saved. Unset (local dev), they sit next to `index.js` as committed, for a
 quick start.
 
-### Runtime versions, deliberately mismatched
+### Runtime versions
 
-The Pi's system Node is v10 (Raspbian Buster) — `server/*.js` is written in
-Node 10-compatible syntax on purpose (no optional chaining, no global
-`fetch`, `node-fetch@2` pinned). Vite needs Node 18+, so `scripts/deploy.sh`
-builds `ui/` under a separate Node 18 installed via `nvm` (see its header
-comment), while the backend keeps running on system Node. Don't "clean up"
-by bumping a dependency past what the Pi's actual runtime supports without
-checking `node -v` there first.
+Raspberry Pi OS Lite Trixie, 32-bit: the Pi 3 has 1 GB of memory. Node 22 from
+nodejs.org runs the server and builds the UI; it is the last version they
+build for 32-bit ARM, so don't bump past it without moving to the 64-bit OS.
 
 ### Auto-deploy and knowing when to reload
 
 `scripts/deploy.sh` on a 5-minute cron pulls this repo and redeploys on any
 change. Since a backend restart doesn't make an already-open kiosk tab
-reload itself, the UI polls `GET /api/version` (`VersionBanner.tsx`) against
-its own build-time SHA (`__APP_VERSION__`, set by the deploy script) and
-shows a reload prompt when they drift apart.
+reload itself, the UI polls `GET /api/version` (`App.tsx`) against
+its own build-time SHA (`__APP_VERSION__`, set by `scripts/build.sh`) and
+reloads from the home screen when they drift apart.
 
 ### Security notes
 

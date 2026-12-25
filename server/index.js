@@ -1,7 +1,12 @@
+var path = require("path");
 // Load .env before anything below reads process.env (JAMES_DATA_DIR
 // especially - reading it too late silently falls back to ".", defeating
 // the whole point of keeping live state outside the git checkout).
-require("dotenv").config();
+try {
+  process.loadEnvFile(path.join(__dirname, ".env"));
+} catch (e) {
+  // No .env (local dev): everything has a default.
+}
 
 const express = require("express");
 const app = express();
@@ -14,7 +19,8 @@ var shots = require("./shots");
 var pourOrderModule = require("./pourOrder");
 var actuatorModule = require("./actuator");
 var statusLeds = require("./status-leds");
-var path = require("path");
+var gpio = require("./gpio");
+var servoDriver = require("./servos").createServos();
 // Live, mutable state (bottle levels, saved recipes, usage metrics) lives
 // outside the git-tracked directory when JAMES_DATA_DIR is set, so that
 // auto-deploy's `git pull` can never clobber it - only servos_config.json
@@ -566,7 +572,7 @@ resetServos();
 // What the green and red LEDs show.
 function machineStatus() {
   let fault = lastPourError;
-  if (!fault && !fs.existsSync("/dev/servoblaster")) fault = "ServoBlaster is not running";
+  if (!fault) fault = servoDriver.problem(Object.values(servos));
   if (!fault && actuator.enabled) {
     const problem = actuatorModule.configProblem(actuator, Object.keys(servos).length);
     if (problem) fault = "actuator_config.json: " + problem;
@@ -577,6 +583,7 @@ const leds = statusLeds.start(machineStatus);
 ["SIGTERM", "SIGINT"].forEach((signal) =>
   process.on(signal, () => {
     leds.stop();
+    servoDriver.releaseAll();
     process.exit(0);
   }),
 );
@@ -595,21 +602,26 @@ http.listen(8000, () => {
 });
 
 function resetServos() {
-  exec('echo "0" > /sys/class/gpio/export');
-  exec('echo "out" > /sys/class/gpio/gpio0/direction');
-
-  for (var i = 0; i < Object.keys(servos).length; i++) {
-    const servoGpio = servos[i];
-    const command =
-      'echo "' + servoGpio + '=140" | sudo tee /dev/servoblaster > /dev/null';
-    setTimeout(() => {
-      exec(command);
-    }, 1000 * i);
-  }
+  toggleLed(0);
+  // One at a time, so they don't all draw current at once.
+  Object.keys(servos).forEach((slot, i) => {
+    setTimeout(() => servoDriver.move(servos[slot], 1400), 1000 * i);
+  });
 }
 
 function toggleLed(ioValue) {
-  exec('echo "' + ioValue + '" > /sys/class/gpio/gpio0/value');
+  // The light on the glass. A pin just taken into use needs a moment.
+  try {
+    gpio.write(0, ioValue);
+  } catch (e) {
+    setTimeout(() => {
+      try {
+        gpio.write(0, ioValue);
+      } catch (e2) {
+        // not a Pi
+      }
+    }, 300);
+  }
 }
 
 function formatRecipes(recipes) {
@@ -633,37 +645,14 @@ function formatRecipes(recipes) {
 }
 
 function openServo(servoNumber, openTime) {
-  const servoGpio = servos[servoNumber];
-  console.log("opening " + servoNumber + " at GPIO " + servoGpio);
-  const baseCommand =
-    'echo "[SERVO_CMD]" | sudo tee /dev/servoblaster > /dev/null';
-  var upCommand = "";
-  var upCommand2 = "";
-  var downCommand = "";
-
-  if (
-    servoNumber == 1 ||
-    servoNumber == 3 ||
-    servoNumber == 5 ||
-    servoNumber == 7
-  ) {
-    upCommand = baseCommand.replace("[SERVO_CMD]", servoGpio + "=80");
-    upCommand2 = baseCommand.replace("[SERVO_CMD]", servoGpio + "=100");
-    downCommand = baseCommand.replace("[SERVO_CMD]", servoGpio + "=150");
-  } else {
-    upCommand = baseCommand.replace("[SERVO_CMD]", servoGpio + "=200");
-    upCommand2 = baseCommand.replace("[SERVO_CMD]", servoGpio + "=180");
-    downCommand = baseCommand.replace("[SERVO_CMD]", servoGpio + "=130");
-  }
-
-  exec(upCommand);
-
-  setTimeout(() => {
-    exec(upCommand2);
-  }, openTime / 2);
-  setTimeout(() => {
-    exec(downCommand);
-  }, openTime);
+  const pin = servos[servoNumber];
+  console.log("opening " + servoNumber + " at GPIO " + pin);
+  // Odd slots are mounted the other way round. Pulse lengths in microseconds:
+  // push, ease off half way through, close.
+  const [push, hold, close] = servoNumber % 2 ? [800, 1000, 1500] : [2000, 1800, 1300];
+  servoDriver.move(pin, push);
+  setTimeout(() => servoDriver.move(pin, hold), openTime / 2);
+  setTimeout(() => servoDriver.move(pin, close), openTime);
 }
 
 // Bottle levels only changed in memory until now, so a restart (every deploy)

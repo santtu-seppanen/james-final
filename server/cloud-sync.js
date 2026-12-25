@@ -27,15 +27,21 @@
 //
 // Env (server/.env): JAMES_CLOUD_URL, JAMES_CLOUD_DEVICE_TOKEN, optional
 // JAMES_CLOUD_POLL_MS, JAMES_CLOUD_TIMEOUT_MS, JAMES_SERVER_URL, JAMES_DATA_DIR.
-//
-// NOTE: the Pi runs Node 10 - no optional chaining, no global fetch, no
-// Object.fromEntries. Node 10-compatible syntax on purpose.
 var fs = require('fs');
 var os = require('os');
 var path = require('path');
-var nodeFetch = require('node-fetch');
 var configValidate = require(path.join(__dirname, '..', 'cloud', 'shared', 'config-validate.js'));
-require('dotenv').config({path: path.join(__dirname, '.env')});
+try {
+  process.loadEnvFile(path.join(__dirname, '.env'));
+} catch (e) {
+  // no .env: sync is skipped
+}
+
+// fetch with node-fetch's `timeout` option, in ms.
+function fetchWithTimeout(url, options) {
+  var timeout = options && options.timeout;
+  return globalThis.fetch(url, timeout ? Object.assign({}, options, {signal: AbortSignal.timeout(timeout)}) : options);
+}
 
 var STATE_FILE = 'cloud-sync-state.json';
 var SETTINGS_FILE = 'settings.json';
@@ -103,7 +109,7 @@ function createSyncClient(opts) {
   var serverDir = opts.serverDir || __dirname;
   var cloudUrl = (opts.cloudUrl || process.env.JAMES_CLOUD_URL || '').replace(/\/+$/, '');
   var token = opts.token || process.env.JAMES_CLOUD_DEVICE_TOKEN || '';
-  var fetch = opts.fetch || nodeFetch;
+  var fetch = opts.fetch || fetchWithTimeout;
   var serverUrl = opts.serverUrl || process.env.JAMES_SERVER_URL || 'http://localhost:8000';
   var timeoutMs = opts.timeoutMs || Number(process.env.JAMES_CLOUD_TIMEOUT_MS) || 10000;
   var log = opts.log || console.log;

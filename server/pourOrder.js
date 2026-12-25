@@ -3,7 +3,6 @@
 // as it goes in. Fizzy mixers (manual) aren't poured by the machine at all.
 //
 // Timing only - no servos, no timers - so it can be tested on its own.
-// Node 10-compatible syntax on purpose (the Pi runs Node 10).
 var SPIRIT = /^(vodka|gin|rum|whisk(e)?y|tequila|jaloviina|bols|carillo|brandy|cognac|vermouth|liqueur|campari|aperol)\b/i;
 
 function isSpirit(name) {

@@ -2,8 +2,6 @@ import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig({
-  // The kiosk runs Chromium 88 on the Pi.
-  esbuild: {target: 'chrome88'},
   server: {
     proxy: Object.fromEntries(['/api', '/drinkme', '/shots'].map((path) => [path, 'http://localhost:8000'])),
   },
@@ -15,7 +13,7 @@ export default defineConfig({
   },
   build: {
     outDir: 'build', // served by server/index.js
-    target: 'chrome88',
+    target: 'chrome140', // the kiosk is the only browser that opens this
     modulePreload: false,
   },
 })

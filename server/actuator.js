@@ -1,8 +1,6 @@
 // The linear actuator that carries the glass from its home position to each
 // bar optic and back. actuator.py does the stepping; this file checks the
 // config, works out how long a pour takes and talks to that process.
-//
-// Node 10-compatible syntax on purpose (the Pi runs Node 10).
 var fs = require('fs');
 var path = require('path');
 var spawn = require('child_process').spawn;

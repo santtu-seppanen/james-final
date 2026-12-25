@@ -1,18 +1,15 @@
 #!/bin/sh
-# Starts the kiosk browser. Run by kiosk.service, which restarts it if
-# Chromium ever exits or crashes. Waits for X and for the drink server
-# first so the screen never shows a browser error page.
-until xset q > /dev/null 2>&1; do sleep 0.5; done
+# The kiosk browser, full screen in Cage (a Wayland compositor that shows one
+# program and nothing else). Run by kiosk.service, which restarts it if it
+# ever exits. Waits for the drink server so nobody sees an error page.
+#
+# The panel is used as it is, landscape: the page turns itself upright
+# (PORTRAIT_ROTATION in ui/src/config.ts).
 until curl -sf http://localhost:8000/api/version > /dev/null; do sleep 0.5; done
 
-# A crashed Chromium leaves "didn't shut down correctly" behind.
-sed -i 's/"exited_cleanly": *false/"exited_cleanly": true/; s/"exit_type": *"Crashed"/"exit_type": "Normal"/' \
-  "$HOME/.config/chromium/Default/Preferences" 2> /dev/null
-
-# Raspbian's wrapper forces the screen reader support on, which costs CPU on
-# every change of the page: switched off again here.
-exec chromium-browser --kiosk --incognito --noerrdialogs --disable-infobars \
-  --disable-translate --check-for-update-interval=31536000 \
-  --overscroll-history-navigation=0 --disable-pinch --disable-extensions \
-  --disable-renderer-accessibility --disk-cache-dir=/tmp/chromium-cache \
-  http://localhost:8000
+exec cage -- chromium --ozone-platform=wayland --kiosk --incognito --noerrdialogs \
+  --no-first-run --disable-infobars --disable-translate --disable-extensions \
+  --disable-component-update --disable-background-networking --disable-sync \
+  --disable-features=Translate,MediaRouter --password-store=basic \
+  --renderer-process-limit=1 --overscroll-history-navigation=0 --disable-pinch \
+  --disk-cache-dir=/tmp/chromium-cache http://localhost:8000

@@ -1,12 +1,22 @@
 [Unit]
 Description=James kiosk browser
-After=lightdm.service james.service
 Wants=james.service
+After=james.service systemd-user-sessions.service dbus.socket
+Conflicts=getty@tty1.service
+After=getty@tty1.service
 
 [Service]
 User=pi
-Environment=DISPLAY=:0
-Environment=XAUTHORITY=/home/pi/.Xauthority
+# A real login session on tty1: it is what lets Cage use the screen and touch.
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
 ExecStart=/home/pi/james-final/scripts/kiosk.sh
 Restart=always
 RestartSec=2

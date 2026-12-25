@@ -3,8 +3,6 @@
 //
 // planShots() is the timing only - no servos, no timers - so it can be
 // tested on its own. The pour itself reuses the servo code in index.js.
-//
-// Node 10-compatible syntax on purpose (the Pi runs Node 10).
 var SHOT_COUNT = 5;
 
 // Glass k is filled at k * (slotMs + beltMs); the belt then moves one glass

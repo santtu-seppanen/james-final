@@ -1,6 +1,3 @@
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
 const {ledsFor, start} = require('./status-leds');
 
 test('ready is steady, pouring blinks, a fault wins over both', () => {
@@ -9,18 +6,23 @@ test('ready is steady, pouring blinks, a fault wins over both', () => {
   expect(ledsFor({pouring: true, fault: 'x'}, 0)).toEqual({ready: 0, fault: 1});
 });
 
-test('waits for the pins to appear, shows changes and goes dark on stop', () => {
+test('tries again until the pins work, shows changes and goes dark on stop', () => {
   jest.spyOn(console, 'log').mockImplementation(() => {});
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gpio-'));
-  const read = (gpio, file) => fs.readFileSync(path.join(root, 'gpio' + gpio, file), 'utf8');
+  const pins = {};
+  let ready = false;
+  const write = (gpio, value) => {
+    if (!ready) throw new Error('EACCES');
+    pins[gpio] = value;
+  };
   const status = {pouring: false, fault: null};
-  const leds = start(() => status, {root});
-  [9, 26].forEach((gpio) => fs.mkdirSync(path.join(root, 'gpio' + gpio)));
+  const leds = start(() => status, {write});
+  expect(pins).toEqual({});
+  ready = true;
   leds.update();
-  expect([read(9, 'direction'), read(26, 'direction')]).toEqual(['high', 'low']);
+  expect(pins).toEqual({9: 1, 26: 0});
   status.fault = 'stuck';
   leds.update();
-  expect([read(9, 'value'), read(26, 'value')]).toEqual(['0', '1']);
+  expect(pins).toEqual({9: 0, 26: 1});
   leds.stop();
-  expect(read(26, 'value')).toBe('0');
+  expect(pins).toEqual({9: 0, 26: 0});
 });
