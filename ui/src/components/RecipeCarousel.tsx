@@ -2,6 +2,7 @@ import {useContext, useLayoutEffect, useMemo, useRef, useState} from 'preact/hoo
 import {StageRotation} from '../stageRotation';
 import type {Recipe} from '../types';
 import {recipeImage} from '../images';
+import {PX_PER_DRINK, drinksFor} from '../swipe';
 import {drinkColor, rgbString} from '../drinkColor';
 import {Icon} from './Icon';
 
@@ -15,7 +16,6 @@ interface Props {
 // glowing, the rest curve away behind it. No cards, no frames. Only the
 // front drink is named, with its ingredients underneath. Whatever is in
 // front is what the Pour button serves.
-const PX_PER_DRINK = 90; // how far a finger drags the ring by one drink
 const TAP_SLOP_PX = 18;
 const GAP_FRACTION = 0.05; // empty space between neighbouring drinks, of the width
 const SCALE_MIN = 0.5;
@@ -134,7 +134,7 @@ export function RecipeCarousel({recipes, index, onIndex}: Props) {
     finger.current = null;
     if (!f) return;
     if (f.moved) {
-      onIndex((((Math.round(front - f.turned) % count) + count) % count));
+      onIndex((((front - drinksFor(f.turned * PX_PER_DRINK) % count) + count) % count));
       // Swallow the click that follows a drag.
       justDragged.current = true;
       window.setTimeout(() => (justDragged.current = false), 50);
