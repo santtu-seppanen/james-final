@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useState} from 'preact/hooks';
 import {shutDown} from '../api';
 import {Icon} from './Icon';
 

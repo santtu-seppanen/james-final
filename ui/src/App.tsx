@@ -1,8 +1,6 @@
-import {useEffect, useRef, useState} from 'react';
-import io, {type Socket} from 'socket.io-client';
-// Socket's shape comes from src/socketio-client.d.ts.
+import {useEffect, useRef, useState} from 'preact/hooks';
 import type {Bottle, PourResult, Recipe, ServoStateEvent} from './types';
-import {API_BASE, generateAiDrink, getBottles, getRecipes, getVersion, pourByName, pourShots, saveRecipe} from './api';
+import {API_BASE, generateAiDrink, getVersion, pourByName, pourShots, saveRecipe} from './api';
 import {DONE_SECONDS} from './config';
 import {humanPourError} from './pourError';
 import {shotBottleName} from './shots';
@@ -21,7 +19,7 @@ import {LoadingScreen, LockedScreen, OfflineScreen, PourStoppedScreen, ShuttingD
 // fall into them.
 type View = 'home' | 'ai' | 'pouring' | 'done';
 
-// How long the socket may be down before we admit the backend is gone -
+// How long the event stream may be down before we admit the backend is gone -
 // deploy.sh restarts it in well under this, and a flash of "offline"
 // during every deploy would be worse than a short delay.
 const OFFLINE_GRACE_MS = 4000;
@@ -50,46 +48,39 @@ export default function App() {
   const [pourError, setPourError] = useState<string | null>(null);
   const [askShutdown, setAskShutdown] = useState(false);
   const [shuttingDown, setShuttingDown] = useState(false);
-  const socketRef = useRef<Socket | null>(null);
 
   useEffect(() => {
     let offlineTimer = 0;
+    // The browser reports every failed reconnect: only the first one starts the clock.
     const markOffline = () => {
-      window.clearTimeout(offlineTimer);
-      offlineTimer = window.setTimeout(() => setOffline(true), OFFLINE_GRACE_MS);
+      if (!offlineTimer) offlineTimer = window.setTimeout(() => setOffline(true), OFFLINE_GRACE_MS);
     };
     const markOnline = () => {
       window.clearTimeout(offlineTimer);
+      offlineTimer = 0;
       setOffline(false);
     };
 
-    Promise.all([getBottles(), getRecipes()])
-      .then(([b, r]) => {
-        setBottles(b);
-        setRecipes(r);
-        setLoaded(true);
-      })
-      .catch(markOffline);
-
-    const socket = io(API_BASE);
-    socketRef.current = socket;
-    socket.on('connect', markOnline);
-    socket.on('disconnect', markOffline);
-    socket.on('connect_error', markOffline);
-    socket.on('servoState', (...args: unknown[]) => {
-      const data = args[0] as ServoStateEvent;
+    // The server sends the bottles and the menu as soon as we connect, and
+    // the browser reconnects by itself when the server restarts.
+    const events = new EventSource(API_BASE + '/api/events');
+    events.onopen = markOnline;
+    events.onerror = markOffline;
+    events.onmessage = (event) => {
+      const data = JSON.parse(event.data) as ServoStateEvent;
       if (data.servos) setServos(data.servos);
       if (data.bottles) setBottles(data.bottles);
-      if (data.drinks) setRecipes(data.drinks);
+      if (data.drinks) {
+        setRecipes(data.drinks);
+        setLoaded(true);
+      }
       if (data.pourError) setPourError(data.pourError);
       if (typeof data.estop === 'boolean') setLocked(data.estop);
-      setLoaded(true);
-      markOnline();
-    });
+    };
 
     return () => {
       window.clearTimeout(offlineTimer);
-      socket.disconnect();
+      events.close();
     };
   }, []);
 

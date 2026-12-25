@@ -45,7 +45,6 @@ export interface ServoStateEvent {
   servos?: boolean[];
   bottles?: Bottle[];
   drinks?: Recipe[];
-  buttonsDisabled?: boolean;
   // Emitted by a future /api/estop (issue #9). Never sent today.
   estop?: boolean;
   // The glass carriage failed mid-pour; nothing more is poured.

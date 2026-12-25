@@ -1,4 +1,5 @@
-import {useEffect, useState, type ReactNode} from 'react';
+import {type ComponentChildren} from 'preact';
+import {useEffect, useState} from 'preact/hooks';
 import {PORTRAIT_ROTATION} from './config';
 import {StageRotation} from './stageRotation';
 
@@ -10,7 +11,7 @@ function viewport() {
 // in a h x w box and turns that box by PORTRAIT_ROTATION; the browser maps
 // touches through the transform, so nothing else has to know. A viewport
 // that is already portrait (dev tools, a rotated display) is left alone.
-export function Stage({children}: {children: ReactNode}) {
+export function Stage({children}: {children: ComponentChildren}) {
   const [vp, setVp] = useState(viewport);
 
   useEffect(() => {
@@ -32,7 +33,7 @@ export function Stage({children}: {children: ReactNode}) {
     <StageRotation.Provider value={PORTRAIT_ROTATION}>
       <div
         className="stage stage--rotated"
-        style={{width: vp.h, height: vp.w, transform: `${shift} rotate(${PORTRAIT_ROTATION}deg)`}}>
+        style={{width: `${vp.h}px`, height: `${vp.w}px`, transform: `${shift} rotate(${PORTRAIT_ROTATION}deg)`}}>
         {children}
       </div>
     </StageRotation.Provider>

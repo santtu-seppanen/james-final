@@ -21,6 +21,10 @@ set -e
 cd "$(dirname "$0")/.."
 REPO_DIR="$(pwd)"
 
+# Cron starts this every five minutes, also while a slow build is still going.
+exec 9> /tmp/james-deploy.lock
+flock -n 9 || exit 0
+
 git fetch
 LOCAL=$(git rev-parse HEAD)
 REMOTE=$(git rev-parse @{u})
@@ -41,21 +45,21 @@ if [ "$LOCAL" != "$REMOTE" ]; then
 
   NEW_SHA=$(git rev-parse HEAD)
 
-  echo "Installing backend deps..."
-  cd "$REPO_DIR/server"
-  # --production: the Pi's old npm (Node 10) chokes on the "npm:" alias
-  # protocol some of jest's transitive deps use, and jest is dev-only
-  # anyway (tests run on a real machine, not the Pi).
-  npm install --production
-  cd "$REPO_DIR"
-
-  echo "Building UI (Node 18 via nvm)..."
   export NVM_DIR="$HOME/.nvm"
   [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
   nvm use 18
+
+  # Node 18's npm only installs here; the server itself runs on system Node.
+  # `npm ci` follows the lockfile exactly and never edits it.
+  echo "Installing backend deps..."
+  cd "$REPO_DIR/server"
+  npm ci --omit=dev --no-audit --no-fund
+
+  echo "Building UI..."
   cd "$REPO_DIR/ui"
-  npm install
-  APP_VERSION="$NEW_SHA" npm run build
+  npm ci --no-audit --no-fund
+  # Types are checked before pushing (npm run build), not on the Pi.
+  APP_VERSION="$NEW_SHA" npx vite build
   cd "$REPO_DIR"
 
   # The drink server serves ui/build directly. Only now - once the new build

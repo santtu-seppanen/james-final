@@ -6,8 +6,7 @@ require("dotenv").config();
 const express = require("express");
 const app = express();
 var http = require("http").createServer(app);
-var io = require("socket.io")(http);
-var cors = require("cors");
+var live = require("./live").createLive();
 var fs = require("fs");
 var exec = require("child_process").exec;
 var aiModule = require("./ai");
@@ -42,7 +41,6 @@ let actuatorParked = false; // true once a trip has ended at home
 let actuatorBusy = false;
 let lastPourError = null; // cleared by the next pour that works
 let pouringUntil = 0;
-const socketName = "servoState";
 // ****** Metrics variables ******
 // Kept locally in metrics.json (read by the separate cloud sync process, which reports to the
 // cloud Worker on its own schedule, so no live inbound connection is needed).
@@ -103,15 +101,22 @@ let drinksServed = 0;
 let alcoholServed = 0;
 let drinksSplits = [];
 
-require("dotenv").config();
-
 // middleware
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-app.use(cors());
 // The kiosk UI (ui/build, built by scripts/deploy.sh) is served from here, so
 // there is no separate web server on the Pi.
-app.use(express.static(path.join(__dirname, "..", "ui", "build")));
+// File names under assets/ change with their content, so they never go stale.
+app.use(
+  express.static(path.join(__dirname, "..", "ui", "build"), {
+    setHeaders: (res, file) => {
+      if (file.includes(path.sep + "assets" + path.sep)) {
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      }
+    },
+  }),
+);
+app.get("/api/events", live.connect(() => ({ drinks: getDrinks(true), bottles: bottles })));
 
 // scripts/deploy.sh writes VERSION (the deployed commit SHA) right after a
 // successful pull+build. The UI polls this and prompts a reload when it
@@ -224,7 +229,7 @@ app.post("/drinkme", (req, res) => {
     recipe = recipes[req.body.drink];
   }
 
-  const problem = actuatorProblem();
+  const problem = pourProblem();
   if (problem) return res.json(JSON.stringify({ success: false, pourTime: 0, error: problem }));
 
   const totalPourTime = pourDrink(recipe);
@@ -248,7 +253,7 @@ app.post("/shots", (req, res) => {
   if (!shots.shotBottles(bottles, shots.SHOT_COUNT).some((c) => c.slot === choice.slot)) {
     return res.status(400).json(JSON.stringify({ success: false, error: "Not enough left in " + choice.bottle.name }));
   }
-  const problem = actuatorProblem();
+  const problem = pourProblem();
   if (problem) return res.json(JSON.stringify({ success: false, pourTime: 0, error: problem }));
   if (actuator.enabled && !actuatorModule.shotPositions(actuator, choice.slot, shots.SHOT_COUNT)) {
     return res.json(JSON.stringify({ success: false, pourTime: 0, error: "Shot mode isn't set up for this bottle" }));
@@ -337,10 +342,10 @@ app.post("/api/save-recipe", (req, res) => {
   res.json({ id, friendlyname: name });
 });
 
-// Why the actuator can't take a new pour right now, or null.
-function actuatorProblem() {
+// Why a new pour can't start right now, or null.
+function pourProblem() {
+  if (actuatorBusy || Date.now() < pouringUntil) return "James is still pouring";
   if (!actuator.enabled) return null;
-  if (actuatorBusy) return "James is still pouring";
   const problem = actuatorModule.configProblem(actuator, Object.keys(servos).length);
   if (!problem) return null;
   console.log("actuator_config.json: " + problem);
@@ -361,10 +366,10 @@ function pourWithActuator(stops) {
       saveBottlesSoon();
       openServo(stop.slot, openMs);
       servoState[stop.slot] = true;
-      io.emit(socketName, { servos: servoState });
+      live.emit({ servos: servoState });
       setTimeout(() => {
         servoState[stop.slot] = false;
-        io.emit(socketName, { servos: servoState, bottles: bottles });
+        live.emit({ servos: servoState, bottles: bottles });
         sendBottlesUpdateDashboard();
         resolve();
       }, pourTimeoutMs);
@@ -385,7 +390,7 @@ function pourWithActuator(stops) {
       console.log("Pour stopped: " + err.message);
       lastPourError = err.message;
       finish();
-      io.emit(socketName, { servos: servos_off(), pourError: err.message });
+      live.emit({ servos: servos_off(), pourError: err.message });
     });
   return total;
 }
@@ -444,12 +449,12 @@ function pourDrink(recipe) {
           saveBottlesSoon();
           openServo(i, openTimeout);
           servoState[i] = true;
-          io.emit(socketName, { servos: servoState });
+          live.emit({ servos: servoState });
         }, totalPourTimeout);
 
         setTimeout(() => {
           servoState[i] = false;
-          io.emit(socketName, { servos: servoState, bottles: bottles });
+          live.emit({ servos: servoState, bottles: bottles });
           sendBottlesUpdateDashboard();
         }, totalPourTimeout + pourTimeoutMs);
       }
@@ -501,11 +506,11 @@ function pourShots(slot) {
       saveBottlesSoon();
       openServo(slot, 4000);
       servoState[slot] = true;
-      io.emit(socketName, { servos: servoState });
+      live.emit({ servos: servoState });
     }, at);
     setTimeout(() => {
       servoState[slot] = false;
-      io.emit(socketName, { servos: servoState, bottles: bottles });
+      live.emit({ servos: servoState, bottles: bottles });
     }, at + pourTimeoutMs);
   });
   plan.belts.forEach((at) => setTimeout(advanceBelt, at));
@@ -556,15 +561,6 @@ function sendBottlesUpdateDashboard() {
   fs.writeFileSync(metricsPath, JSON.stringify(metricsData));
 }
 
-io.set("origins", "*:*");
-io.on("connection", (localSocket) => {
-  console.log("a user connected");
-  getDrinks(true);
-  localSocket.on("disconnect", function () {
-    console.log("user disconnected");
-  });
-});
-
 resetServos();
 
 // What the green and red LEDs show.
@@ -585,19 +581,14 @@ const leds = statusLeds.start(machineStatus);
   }),
 );
 
-fs.watchFile(bottlesConfig, (curr, prev) => {
-  getDrinks(true);
-});
-
-fs.watchFile(recipesConfig, (curr, prev) => {
-  getDrinks(true);
-});
+fs.watchFile(bottlesConfig, sendMenu);
+fs.watchFile(recipesConfig, sendMenu);
 
 process.on("uncaughtException", function (err) {
   console.log("WARNING: " + err);
 });
 
-getDrinks(true);
+getDrinks(true); // loads the bottles
 
 http.listen(8000, () => {
   console.log("listening on *:8000");
@@ -615,8 +606,6 @@ function resetServos() {
       exec(command);
     }, 1000 * i);
   }
-
-  io.emit(socketName, { buttonsDisabled: false });
 }
 
 function toggleLed(ioValue) {
@@ -706,12 +695,17 @@ function checkBottleName(bottleName, ingredientName) {
   );
 }
 
+// Tells the kiosk what can be poured now.
+function sendMenu() {
+  live.emit({ drinks: getDrinks(true), bottles: bottles });
+}
+
 function getDrinks(filterBottles) {
   let drinks = [];
 
   try {
-    let jsonFile = JSON.parse(fs.readFileSync(bottlesConfig));
-    bottles = jsonFile;
+    // Levels still waiting to be written are newer than the file.
+    if (!saveBottlesTimer) bottles = JSON.parse(fs.readFileSync(bottlesConfig));
     recipes = JSON.parse(fs.readFileSync(recipesConfig));
 
     for (const [key, value] of Object.entries(recipes)) {
@@ -738,14 +732,6 @@ function getDrinks(filterBottles) {
           color: value.color,
         });
       }
-    }
-
-    if (filterBottles) {
-      io.emit(socketName, {
-        drinks: drinks,
-        bottles: bottles,
-        buttonsDisabled: false,
-      });
     }
   } catch (e) {
     console.log(e);

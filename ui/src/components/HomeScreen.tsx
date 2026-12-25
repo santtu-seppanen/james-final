@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useRef, useState} from 'preact/hooks';
 import type {Bottle, Recipe} from '../types';
 import {availability} from '../drinkColor';
 import {SHOT_COUNT, shotRecipes} from '../shots';

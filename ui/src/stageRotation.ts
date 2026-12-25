@@ -1,4 +1,4 @@
-import {createContext} from 'react';
+import {createContext} from 'preact';
 
 // How far Stage has turned the UI (0 when the viewport is already portrait).
 // Touch coordinates stay in screen space, so a swipe along the portrait

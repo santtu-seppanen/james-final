@@ -1,4 +1,4 @@
-import {useContext, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {useContext, useLayoutEffect, useMemo, useRef, useState} from 'preact/hooks';
 import {StageRotation} from '../stageRotation';
 import type {Recipe} from '../types';
 import {recipeImage} from '../images';
@@ -18,8 +18,8 @@ interface Props {
 const PX_PER_DRINK = 90; // how far a finger drags the ring by one drink
 const TAP_SLOP_PX = 8;
 const GAP_FRACTION = 0.05; // empty space between neighbouring drinks, of the width
-const SCALE_MIN = 0.42;
-const SCALE_RANGE = 0.58;
+const SCALE_MIN = 0.5;
+const SCALE_RANGE = 0.5;
 
 // Where each drink sits on the ring, as an angle (0 = front, 2π = back round
 // to the front again). Drinks are placed one after another along the ellipse
@@ -88,7 +88,8 @@ export function RecipeCarousel({recipes, index, onIndex}: Props) {
 
   const imageSize = Math.min(size.w * 0.46, size.h * 0.52, 230);
   const spread = Math.min(1, (count - 1) / 8);
-  const radiusY = size.h * (0.06 + 0.14 * spread);
+  // With only two the other one is straight behind: lift it into view.
+  const radiusY = count === 2 ? imageSize * 0.42 : size.h * (0.06 + 0.14 * spread);
   const gap = size.w * GAP_FRACTION;
   const ring = useMemo(
     () => (count > 0 && size.w > 0 ? layOutRing(count, imageSize, gap, radiusY) : {radiusX: 0, angles: [0, 2 * Math.PI]}),
@@ -110,12 +111,12 @@ export function RecipeCarousel({recipes, index, onIndex}: Props) {
   const current = recipes[front];
 
   // Along the portrait horizontal, whatever the screen is doing underneath.
-  const along = (e: React.PointerEvent) => (rotation === 90 ? e.clientY : rotation === 270 ? -e.clientY : e.clientX);
+  const along = (e: PointerEvent) => (rotation === 90 ? e.clientY : rotation === 270 ? -e.clientY : e.clientX);
 
-  function onPointerDown(e: React.PointerEvent) {
+  function onPointerDown(e: PointerEvent) {
     finger.current = {start: along(e), moved: false, turned: 0};
   }
-  function onPointerMove(e: React.PointerEvent) {
+  function onPointerMove(e: PointerEvent) {
     const f = finger.current;
     if (!f) return;
     const d = along(e) - f.start;
@@ -167,9 +168,9 @@ export function RecipeCarousel({recipes, index, onIndex}: Props) {
                 className={`orbit__card${isFront ? ' orbit__card--front' : ''}`}
                 style={{
                   ['--drink' as string]: rgbString(drinkColor(recipe)),
-                  width: imageSize,
+                  width: `${imageSize}px`,
                   transform: `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${scale})`,
-                  opacity: isFront ? 1 : 0.3 + 0.55 * depth,
+                  opacity: isFront ? 1 : 0.6 + 0.4 * depth,
                   zIndex: Math.round(depth * 100),
                   transition: dragging ? 'none' : undefined,
                 }}

@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useState} from 'preact/hooks';
 import {ADMIN_PIN} from '../config';
 import {Icon} from './Icon';
 

@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useState} from 'preact/hooks';
 import type {Recipe} from '../types';
 import {drinkColor, rgbString} from '../drinkColor';
 import {recipeImage} from '../images';
@@ -70,7 +70,7 @@ export function AiDrinkScreen({recipe, error, onRetry, onAdd, onAbandon}: Props)
         </>
       ) : (
         <>
-          <div className="ai-drink__art">
+          <div className="ai-drink__art ai-drink__art--lit">
             <img src={recipeImage(recipe)} alt="" aria-hidden="true" />
           </div>
 

@@ -1,4 +1,4 @@
-import {useEffect} from 'react';
+import {useEffect} from 'preact/hooks';
 import type {Recipe} from '../types';
 import {drinkColor, rgbString} from '../drinkColor';
 import {useProgress} from '../hooks';

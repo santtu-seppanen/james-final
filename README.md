@@ -2,14 +2,14 @@
 
 ## Layout
 
-- `ui/` — the touchscreen kiosk UI. Vite + React + TypeScript, talking to
+- `ui/` — the touchscreen kiosk UI. Vite + Preact + TypeScript, talking to
   `server/` on `localhost:8000`. Replaced the original React Native Web /
   CRA-webpack4 app (kept no native iOS/Android use anyway — this was always
   just a web page in a Chromium kiosk).
 - `server/` — Node.js backend that runs on the Pi, drives the servos over
   GPIO (`servoblaster`), and persists bottle/recipe config as JSON files.
 - `scripts/deploy.sh` — runs on the Pi via cron. Pulls this repo, and on a
-  change: reinstalls the backend deps, rebuilds `ui/` into `ui/build` (served
+  change: installs the locked backend deps, rebuilds `ui/` into `ui/build` (served
   by the drink server itself) and restarts the `james` service. The kiosk
   page notices the new version and reloads itself from the home screen.
 - `scripts/setup-pi.sh` — one-time, idempotent Pi setup: installs
@@ -25,9 +25,9 @@
 
 ## How the bot works
 
-1. **UI (`ui/src/App.tsx`)** opens a `socket.io` connection to the backend
-   and renders bottles/recipes from `servoState` events plus a couple of
-   plain `fetch` calls (`ui/src/api.ts`).
+1. **UI (`ui/src/App.tsx`)** listens to `GET /api/events` (Server-Sent Events,
+   `server/live.js`) for the bottles, the menu and pour progress, and sends
+   its requests with plain `fetch` calls (`ui/src/api.ts`).
 2. Picking a drink (or generating one with AI, see below) shows
    `PourScreen`; tapping "Serve it!" `POST`s to `/drinkme` on the backend —
    either `{drink: name}` for a saved recipe or `{recipe: {...}}` for an
@@ -41,7 +41,7 @@
    (`/dev/servoblaster`) via `child_process.exec` to move the GPIO-driven
    servo that tips a bottle, then closes it again after `openTime`.
    `servos_config.json` maps bottle slot index → GPIO pin (see Wiring).
-5. While pouring, the backend emits `servoState` events over the socket so
+5. While pouring, the backend sends `servos` events so
    the UI can animate which bottle is currently active, and decrements
    `bottle.capacity` in memory so the UI can warn when a bottle is running low.
 6. Bottle/recipe admin screens (PIN-gated in the UI — see security note

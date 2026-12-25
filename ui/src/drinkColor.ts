@@ -1,4 +1,4 @@
-import type {Bottle, Ingredient, Recipe} from './types';
+import type {Bottle, Recipe} from './types';
 
 // Colour per bottle name (issue #2). Drink colour = volume-weighted
 // average of its ingredients, normalised so the brightest channel is 255
@@ -29,15 +29,8 @@ const INGREDIENT_COLORS: Record<string, [number, number, number]> = {
   carillo: [230, 60, 60],
 };
 
-// Issue #19's list of what counts as alcohol, by bottle name.
-const ALCOHOL = new Set(['vodka', 'gin', 'rum', 'whiskey', 'tequila', 'jaloviina', 'bols', 'carillo']);
-
 export function normaliseName(name: string): string {
   return String(name).toLowerCase().replace(/\s+/g, '');
-}
-
-export function isAlcohol(name: string): boolean {
-  return ALCOHOL.has(normaliseName(name));
 }
 
 export function ingredientColor(name: string): [number, number, number] | null {
@@ -83,35 +76,6 @@ export function drinkColor(recipe: Recipe): [number, number, number] {
 
 export function rgbString(c: [number, number, number], alpha = 1): string {
   return alpha >= 1 ? `rgb(${c[0]}, ${c[1]}, ${c[2]})` : `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${alpha})`;
-}
-
-export function toHex(c: [number, number, number]): string {
-  return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
-}
-
-// Strength hint shown on the menu card: share of alcohol by volume.
-export type StrengthHint = 'mocktail' | 'light' | 'regular' | 'strong';
-
-export const STRENGTH_LABEL: Record<StrengthHint, string> = {
-  mocktail: 'Mocktail',
-  light: 'Light',
-  regular: 'Regular',
-  strong: 'Strong',
-};
-
-export function strengthHint(ingredients: Ingredient[]): StrengthHint {
-  let alcohol = 0;
-  let total = 0;
-  for (const ing of ingredients) {
-    const ml = Number(ing.serving) || 0;
-    total += ml;
-    if (isAlcohol(ing.name)) alcohol += ml;
-  }
-  if (alcohol === 0) return 'mocktail';
-  const share = alcohol / total;
-  if (share < 0.25) return 'light';
-  if (share < 0.45) return 'regular';
-  return 'strong';
 }
 
 // --- Bottle levels -------------------------------------------------------

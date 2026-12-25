@@ -1,18 +1,18 @@
 # James kiosk UI
 
 The touchscreen app that runs full-screen in Chromium on the Pi, next to
-the bottles. React + TypeScript + Vite; talks to `../server` over REST and
-socket.io (see `src/api.ts`). Design brief and rationale: GitHub issue #11.
+the bottles. Preact + TypeScript + Vite; talks to `../server` over REST and
+Server-Sent Events (see `src/api.ts`, `src/App.tsx`). Design brief and rationale: GitHub issue #11.
 
 ```sh
 npm install
 npm run dev        # http://localhost:5173, backend expected on :8000
-npm run build      # tsc + vite -> build/ (deploy.sh copies it to /var/www/html)
+npm run build      # tsc + vite -> build/ (served by ../server)
 npm run lint       # oxlint
 ```
 
 Env (see `.env.example`): `VITE_ADMIN_PIN` (client-side deterrent only),
-`VITE_API_BASE` (default `http://localhost:8000`), and for design previews
+`VITE_API_BASE` (default: same origin; `npm run dev` proxies to :8000), and for design previews
 `VITE_FEATURES=show,strength,estop,maintenance,leds,sound,queue` which turns
 on the controls whose backend doesn't exist yet (`src/features.ts`).
 
@@ -29,13 +29,23 @@ double-tap or long-press.
 | Done | `components/DoneScreen.tsx` | "Enjoy!", by-hand additions and garnish, Save this drink (AI recipes) with the on-screen keyboard, auto-return ring. |
 | Attract | `components/AttractScreen.tsx` | After `idleSeconds` without touches, from Home only. Rotating featured drink, Top 5 tonight (kiosk-local log). |
 | Admin | `components/admin/*` | PIN pad, then Bottles / Recipes / Maintenance / Settings / Stats tabs. Optional light theme here only. |
-| System | `components/SystemStates.tsx`, `VersionBanner.tsx` | Loading, offline (socket down > 4 s) with retry, e-stop lock (PIN to clear), update banner. |
+| System | `components/SystemStates.tsx`, `VersionBanner.tsx` | Loading, offline (events down > 4 s) with retry, e-stop lock (PIN to clear), update banner. |
 
 Shared: `Icon.tsx` (inline stroke icons), `Keyboard.tsx`, `PinPad.tsx`.
 Logic without JSX: `drinkColor.ts` (ingredient colours, drink colour,
 strength hint, bottle levels, availability), `stats.ts` (localStorage pour
 log), `settings.ts` (kiosk-local settings), `hooks.ts` (idle, countdown,
 progress, rotation), `features.ts`.
+
+## Drink pictures
+
+`src/assets/drinks/*.webp` are 3D renders made by `art/render_drinks.py`
+(Blender's Cycles; how to run it is at the top of the file). A drink is one
+line in its `DRINKS` table, and the file name is the recipe's `imageUrl`.
+Pictures are 320 px: the screen never shows them larger than 260.
+
+The Pi draws the page without a GPU, so avoid CSS `filter` and endless
+animations: they are redrawn on every frame.
 
 ## Design tokens
 
@@ -78,7 +88,7 @@ All disabled by `prefers-reduced-motion` or the Reduce motion setting
   home                                         locked ── PIN ──▶ home
 
   home ── 60 s idle ──▶ attract ── any tap ──▶ home
-  any ── socket down > 4 s ──▶ offline ── Try again (reload) ──▶ loading ──▶ home
+  any ── events down > 4 s ──▶ offline ── Try again (reload) ──▶ loading ──▶ home
 ```
 
 Show mode (issue #4) is driven entirely by what `/drinkme` returns: with

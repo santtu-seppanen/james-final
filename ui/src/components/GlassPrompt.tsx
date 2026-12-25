@@ -1,4 +1,4 @@
-import {useRef, useState} from 'react';
+import {useRef, useState} from 'preact/hooks';
 import {Icon} from './Icon';
 
 interface Props {
