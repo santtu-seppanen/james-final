@@ -1,5 +1,6 @@
 [Unit]
 Description=James drink server
+After=run-jamesfast.mount
 
 [Service]
 User=pi
@@ -7,7 +8,9 @@ WorkingDirectory=/home/pi/james-final/server
 Environment=NODE_ENV=production
 # Keeps the compiled JavaScript, so the next start is quicker.
 Environment=NODE_COMPILE_CACHE=/home/pi/.cache/node
-ExecStart=/usr/local/bin/node index.js
+# The quicker copy, if there is one (scripts/fast-image.sh).
+BindReadOnlyPaths=-/run/jamesfast/node:/usr/local/bin/node
+ExecStart=/usr/local/bin/node james.js
 Restart=always
 RestartSec=1
 

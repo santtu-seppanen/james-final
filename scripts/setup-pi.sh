@@ -16,7 +16,7 @@ CMDLINE=/boot/firmware/cmdline.txt
 echo "Installing packages..."
 sudo apt-get update -q
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
-  chromium cage curl git xz-utils fonts-roboto-unhinted logrotate
+  cog cage curl git xz-utils fonts-roboto-unhinted logrotate squashfs-tools
 
 # Node 22 is the last one nodejs.org builds for 32-bit ARM.
 if ! node -v 2> /dev/null | grep -q '^v22'; then
@@ -68,6 +68,9 @@ for word in quiet loglevel=3 vt.global_cursor_default=0 logo.nologo; do
 done
 
 echo "Installing services..."
+# Logs survive a power cut, but stay small.
+sudo mkdir -p /var/log/journal /etc/systemd/journald.conf.d
+printf '[Journal]\nStorage=persistent\nSystemMaxUse=40M\n' | sudo tee /etc/systemd/journald.conf.d/james.conf > /dev/null
 sudo cp scripts/systemd/* /etc/systemd/system/
 # Every login session, the kiosk's too, waits for this service, and it waits
 # for the Wi-Fi. That is for accounts that live on a server: not needed here.
@@ -114,7 +117,7 @@ $REPO_DIR/*.log {
 }
 EOF
 
-sudo systemctl enable james.service james-sync.service kiosk.service
+sudo systemctl enable james.service james-sync.service kiosk.service james-fast-image.service run-jamesfast.mount
 sudo systemctl enable --now james-update.timer
 sudo systemctl set-default graphical.target > /dev/null 2>&1
 echo "Done. Now: sudo reboot"

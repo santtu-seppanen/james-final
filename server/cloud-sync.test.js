@@ -371,23 +371,48 @@ describe('offline behaviour', () => {
     }
   });
 
-  it('keeps looping in daemon mode while the cloud is down', async () => {
-    jest.useFakeTimers();
-    try {
-      let calls = 0;
+  describe('running for good', () => {
+    let calls;
+    let address;
+    let stop;
+    const run = (ms) => jest.advanceTimersByTimeAsync(ms);
+    beforeEach(() => {
+      jest.useFakeTimers();
+      calls = 0;
+      address = '';
       const client = createSyncClient({
-        dataDir, serverDir, cloudUrl: 'https://cloud.test', token: 't', log: () => {}, now: () => Date.now(),
+        dataDir, serverDir, cloudUrl: 'https://cloud.test', token: 't', log: () => {}, addresses: () => address,
         fetch: () => { calls++; return Promise.reject(new Error('ECONNREFUSED')); },
       });
-      const stop = client.start(1000);
-      for (let i = 0; i < 5; i++) {
-        await jest.advanceTimersByTimeAsync(BACKOFF_MAX);
-      }
+      stop = client.start(60000);
+    });
+    afterEach(() => {
       stop();
-      expect(calls).toBeGreaterThanOrEqual(5);
-    } finally {
       jest.useRealTimers();
+    });
+
+    it('tries again soon, then once a minute', async () => {
+      await run(76000); // at 0, 5, 15, 35 and 75 s
+      expect(calls).toBe(5);
+      await run(180000);
+      expect(calls).toBe(8);
+    });
+
+    it('tries at once when the network comes', async () => {
+      await run(200000);
+      const before = calls;
+      address = '192.168.1.5';
+      await run(1000);
+      expect(calls).toBe(before + 1);
+    });
+  });
+
+  it('mentions a missing network once, not every minute', async () => {
+    for (let i = 0; i < 4; i++) {
+      await makeClient().runOnce();
+      clock += BACKOFF_MAX;
     }
+    expect(readJson('cloud-sync-state.json').errors.filter((e) => e.source === 'network')).toHaveLength(1);
   });
 
   it('asks for everything again when a file has been damaged', async () => {
@@ -459,6 +484,22 @@ describe('stats', () => {
     expect(lastStats().pours).toEqual([{recipeId: 'x', friendlyName: 'X', alcoholMl: 50, ingredients: [{name: 'vodka', ml: 50}], pouredAt: '2026-11-10T11:45:00Z'}]);
     await makeClient().runOnce();
     expect(lastStats().pours).toEqual([]);
+  });
+
+  it('holds back pours whose time is not known yet, and what came after them', async () => {
+    cycle(2);
+    const file = path.join(dataDir, 'pours.jsonl');
+    fs.writeFileSync(file, ['a', 'b', 'c'].map((id) => JSON.stringify({ts: '2026-11-10T11:30:00Z', recipeId: id, alcoholMl: 0}) + '\n').join(''));
+    let known = null;
+    const client = () => createSyncClient({
+      dataDir, serverDir, cloudUrl: 'https://cloud.test/', token: 't', fetch: cloud.fetch, log: () => {}, now: () => clock,
+      timeOf: (p) => (p.recipeId === 'b' ? known : p.ts),
+    });
+    await client().runOnce();
+    expect(lastStats().pours.map((p) => p.recipeId)).toEqual(['a']);
+    known = '2026-12-25T20:00:00.000Z';
+    await client().runOnce();
+    expect(lastStats().pours.map((p) => [p.recipeId, p.pouredAt])).toEqual([['b', known], ['c', '2026-11-10T11:30:00Z']]);
   });
 
   it('does not lose pours made while the cloud is down', async () => {

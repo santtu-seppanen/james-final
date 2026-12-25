@@ -127,15 +127,17 @@ export function RecipeCarousel({recipes, index, onIndex}: Props) {
       setDrag(f.turned);
     }
   }
-  function onPointerEnd(commit: boolean) {
+  // The kiosk's browser calls a quick swipe off (pointercancel) just before the
+  // finger lifts, so that ends one like any other.
+  function onPointerEnd() {
     const f = finger.current;
     finger.current = null;
     if (!f) return;
     if (f.moved) {
-      if (commit) onIndex((((Math.round(front - f.turned) % count) + count) % count));
+      onIndex((((Math.round(front - f.turned) % count) + count) % count));
       // Swallow the click that follows a drag.
       justDragged.current = true;
-      window.setTimeout(() => (justDragged.current = false), 0);
+      window.setTimeout(() => (justDragged.current = false), 50);
     }
     setDrag(0);
     setDragging(false);
@@ -148,8 +150,8 @@ export function RecipeCarousel({recipes, index, onIndex}: Props) {
         ref={stage}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
-        onPointerUp={() => onPointerEnd(true)}
-        onPointerCancel={() => onPointerEnd(false)}>
+        onPointerUp={onPointerEnd}
+        onPointerCancel={onPointerEnd}>
         {size.w > 0 &&
           recipes.map((recipe, i) => {
             // How many drinks round the ring this one is from the front, then

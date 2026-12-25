@@ -29,7 +29,7 @@ beforeAll(async () => {
     big: {friendlyname: 'Big', ingredients: [{name: 'orangejuice', serving: 200}]},
     rum: {friendlyname: 'Rum', ingredients: [{name: 'rum', serving: 50}]},
   });
-  server = spawn(process.execPath, ['index.js'], {cwd: __dirname, env: {...process.env, JAMES_DATA_DIR: dir, PORT: String(PORT)}});
+  server = spawn(process.execPath, [process.env.JAMES_ENTRY || 'index.js'], {cwd: __dirname, env: {...process.env, JAMES_DATA_DIR: dir, PORT: String(PORT)}});
   await new Promise((resolve) => server.stdout.on('data', (d) => String(d).includes('listening') && resolve()));
 });
 afterAll(() => {

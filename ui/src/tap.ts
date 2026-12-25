@@ -12,7 +12,8 @@ export function installForgivingTaps() {
     const button = e.target instanceof Element ? e.target.closest('button') : null;
     press = button && {id: e.pointerId, x: e.clientX, y: e.clientY, button};
   });
-  window.addEventListener('pointercancel', () => (press = null));
+  // Not on pointercancel: the kiosk's browser (WPE) sends one just before the
+  // pointerup of a sliding finger. Where it really ends a touch, none follows.
   window.addEventListener('pointerup', (e) => {
     const p = press;
     press = null;

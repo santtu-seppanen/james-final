@@ -31,7 +31,13 @@ function createLive() {
     });
   }
 
-  return {connect: connect, emit: emit};
+  return {
+    connect: connect,
+    emit: emit,
+    count: function () {
+      return clients.length;
+    },
+  };
 }
 
 module.exports = {createLive: createLive};

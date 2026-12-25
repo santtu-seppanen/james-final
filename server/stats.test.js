@@ -4,6 +4,7 @@ const path = require('path');
 const {createStats} = require('./stats');
 
 let dir;
+jest.mock('./clock', () => ({stamp: () => ({})}));
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stats-'));
   jest.spyOn(console, 'log').mockImplementation(() => {});

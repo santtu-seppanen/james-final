@@ -10,6 +10,7 @@ try {
 
 const {exec} = require('child_process');
 const express = require('express');
+const os = require('os');
 const fs = require('fs');
 const actuatorModule = require('./actuator');
 const ai = require('./ai');
@@ -71,8 +72,8 @@ function reload() {
   live.emit(menu());
 }
 load();
-fs.watchFile(BOTTLES, reload);
-fs.watchFile(RECIPES, reload);
+fs.watchFile(BOTTLES, {interval: 1000}, reload);
+fs.watchFile(RECIPES, {interval: 1000}, reload);
 
 // ---- Pouring ----
 
@@ -166,10 +167,17 @@ app.use(
   }),
 );
 
-app.get('/api/events', live.connect(menu));
+const connectScreen = live.connect(menu);
+let screenSeen = false;
+app.get('/api/events', (req, res) => {
+  if (!screenSeen) console.log(`Screen ready ${Math.round(os.uptime())} s after power-on`);
+  screenSeen = true;
+  connectScreen(req, res);
+});
 
 // The commit this is, written by the build. The page reloads itself when it
-// differs from its own; deploy.sh waits while pouring is true.
+// differs from its own; deploy.sh waits while pouring is true, kiosk.sh and
+// james-sync.service look at how many screens have loaded the page.
 app.get('/api/version', (req, res) => {
   let version = 'unknown';
   try {
@@ -177,7 +185,7 @@ app.get('/api/version', (req, res) => {
   } catch (e) {
     // local dev
   }
-  res.json({version, pouring: pourer.busy()});
+  res.json({version, pouring: pourer.busy(), screens: live.count()});
 });
 
 // {drink: id}

@@ -2,6 +2,7 @@
 // cloud-sync.js sends on; metrics.json has the running totals.
 const fs = require('fs');
 const path = require('path');
+const clock = require('./clock');
 const store = require('./store');
 const {isSpirit} = require('./pourOrder');
 
@@ -27,7 +28,7 @@ function createStats(dataDir) {
     totals.drinksServed += 1;
     totals.alcoholServedMl += alcoholMl;
     try {
-      const line = {ts: (now || new Date()).toISOString(), recipeId: drink.id || null, friendlyname: drink.name, ingredients, alcoholMl};
+      const line = {ts: (now || new Date()).toISOString(), recipeId: drink.id || null, friendlyname: drink.name, ingredients, alcoholMl, ...clock.stamp()};
       fs.appendFileSync(poursFile, JSON.stringify(line) + '\n');
       store.writeJson(metricsFile, totals);
     } catch (e) {

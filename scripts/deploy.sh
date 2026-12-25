@@ -18,6 +18,11 @@ cd "$(dirname "$0")/.."
     while curl -sf -m 5 http://localhost:8000/api/version | grep -q '"pouring":true'; do sleep 5; done
     echo "$(date '+%F %T') $(git log -1 --format=%s FETCH_HEAD)"
     git reset -q --hard FETCH_HEAD
+    # The services too, if they have changed.
+    if ! (cd scripts/systemd && for unit in *; do cmp -s "$unit" "/etc/systemd/system/$unit" || exit 1; done); then
+      sudo cp scripts/systemd/* /etc/systemd/system/
+      sudo systemctl daemon-reload
+    fi
     sudo systemctl restart james james-sync
   fi
   exit

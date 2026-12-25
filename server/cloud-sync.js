@@ -28,8 +28,9 @@
 var fs = require('fs');
 var os = require('os');
 var path = require('path');
+var clock = require('./clock');
 var store = require('./store');
-var configValidate = require(path.join(__dirname, '..', 'cloud', 'shared', 'config-validate.js'));
+var configValidate = require('../cloud/shared/config-validate.js');
 try {
   process.loadEnvFile(path.join(__dirname, '.env'));
 } catch (e) {
@@ -44,6 +45,7 @@ function fetchWithTimeout(url, options) {
 
 var STATE_FILE = 'cloud-sync-state.json';
 var SETTINGS_FILE = 'settings.json';
+var RETRY_MS = 5000;
 var MAX_ERRORS = 20;
 var ERROR_RETENTION_MS = 24 * 60 * 60 * 1000;
 var BACKOFF_BASE_MS = 30 * 1000;
@@ -57,8 +59,20 @@ function isSafeCloudUrl(url) {
   return /^https:\/\/[^\/]/.test(url) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(url);
 }
 
-function nowIso() {
-  return new Date().toISOString();
+// This machine's addresses on the network, '' when there is none.
+function networkAddresses() {
+  var nets = os.networkInterfaces();
+  return Object.keys(nets)
+    .reduce(function (all, name) {
+      return all.concat(nets[name]);
+    }, [])
+    .filter(function (net) {
+      return net.family === 'IPv4' && !net.internal;
+    })
+    .map(function (net) {
+      return net.address;
+    })
+    .join();
 }
 
 function readText(file) {
@@ -95,6 +109,8 @@ function createSyncClient(opts) {
   var timeoutMs = opts.timeoutMs || Number(process.env.JAMES_CLOUD_TIMEOUT_MS) || 10000;
   var log = opts.log || console.log;
   var now = opts.now || Date.now;
+  var timeOf = opts.timeOf || clock.timeOf;
+  var addresses = opts.addresses || networkAddresses;
 
   var files = {
     bottles: path.join(dataDir, 'bottles_config.json'),
@@ -335,20 +351,24 @@ function createSyncClient(opts) {
         // more than one report's worth - the remainder goes next cycle.
         while (pours.length < MAX_POURS_PER_REPORT && (newline = buffer.indexOf(10, start)) !== -1) {
           var line = buffer.slice(start, newline).toString('utf8');
+          var p = null;
+          try {
+            p = JSON.parse(line);
+          } catch (e) {
+            // skip a bad line
+          }
+          var pouredAt = p && timeOf(p);
+          if (p && pouredAt === null) break; // from here on they wait for the clock
           start = newline + 1;
           consumed = start;
-          if (!line.trim()) continue;
-          try {
-            var p = JSON.parse(line);
+          if (p) {
             pours.push({
               recipeId: p.recipeId || null,
               friendlyName: p.friendlyname || p.friendlyName || null,
               alcoholMl: Number(p.alcoholMl) || 0,
               ingredients: p.ingredients || null,
-              pouredAt: p.ts || stamp,
+              pouredAt: pouredAt || stamp,
             });
-          } catch (e) {
-            // skip bad line
           }
         }
         offset += consumed;
@@ -495,7 +515,8 @@ function createSyncClient(opts) {
         state.failures += 1;
         state.nextAttemptAt = now() + backoffMs();
         summary.error = e.message;
-        recordError('network', e.message + ' (retry in ' + Math.round(backoffMs() / 1000) + 's)');
+        // Once for each time it goes away: James is often used without a network.
+        if (state.failures === 1) recordError('network', e.message);
       })
       .then(function () {
         saveState();
@@ -503,14 +524,26 @@ function createSyncClient(opts) {
       });
   }
 
+  // Runs for good. Without a network it tries again soon and then once a
+  // minute, and at once when the machine gets an address.
   function start(pollMs) {
     pollMs = pollMs || Number(process.env.JAMES_CLOUD_POLL_MS) || 60000;
     var stopped = false;
     function loop() {
       if (stopped) return;
+      state.nextAttemptAt = null;
+      var before = addresses();
       runOnce().then(function () {
-        var wait = state.nextAttemptAt ? Math.max(pollMs, state.nextAttemptAt - now()) : pollMs;
-        setTimeout(loop, wait);
+        var wait = state.failures ? Math.min(pollMs, RETRY_MS * Math.pow(2, state.failures - 1)) : pollMs;
+        var due = Date.now() + wait;
+        var timer = setInterval(function () {
+          var at = addresses();
+          var appeared = state.failures > 0 && at !== '' && at !== before;
+          before = at;
+          if (!stopped && !appeared && Date.now() < due) return;
+          clearInterval(timer);
+          loop();
+        }, Math.min(1000, wait));
       });
     }
     loop();

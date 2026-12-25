@@ -13,7 +13,7 @@ export default defineConfig({
   },
   build: {
     outDir: 'build', // served by server/index.js
-    target: 'chrome140', // the kiosk is the only browser that opens this
+    target: 'safari17', // the kiosk's WPE WebKit
     modulePreload: false,
   },
 })

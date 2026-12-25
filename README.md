@@ -5,7 +5,7 @@
 - `ui/` — the touchscreen kiosk UI. Vite + Preact + TypeScript, talking to
   `server/` on `localhost:8000`. Replaced the original React Native Web /
   CRA-webpack4 app (kept no native iOS/Android use anyway — this was always
-  just a web page in a Chromium kiosk).
+  just a web page in a kiosk).
 - `server/` — Node.js backend that runs on the Pi, drives the servos over
   GPIO (`server/servos.js`), and persists bottle/recipe config as JSON files.
 - `scripts/deploy.sh` — runs on the Pi via cron. Follows the `live` branch,
@@ -15,7 +15,7 @@
 - `scripts/setup-pi.sh` — turns a plain Raspberry Pi OS Lite (Trixie, 32-bit)
   into James and can be run again at any time: packages, Node 22, pins in
   `/boot/firmware/config.txt`, cron, and the `james` (drink server) and
-  `kiosk` (Chromium in Cage, `scripts/kiosk.sh`) services, both restarted
+  `kiosk` (WPE WebKit in Cage, `scripts/kiosk.sh`) services, both restarted
   automatically if they die.
 - `cloud/` — Cloudflare Worker + D1 holding the device's **configuration**
   (bottles, recipes, LED/sound/show settings) as a version history, plus the
@@ -149,6 +149,18 @@ build for 32-bit ARM, so don't bump past it without moving to the 64-bit OS.
 A push to `main` is on the Pi in under ten minutes if its tests pass. The page
 compares `GET /api/version` with the SHA in its own build and reloads itself
 from the home screen when they differ. By hand: `sh scripts/deploy.sh`.
+
+### Starting, with or without a network
+
+About 23 s from power to the menu. Nothing waits for the network: the bottles
+and drinks of last time are on the Pi. `james-sync` tries the cloud every
+minute and at once when the Pi gets an address; the kiosk shows changes a
+second later. What makes it quick: one bundled file for the server, WPE instead
+of Chromium, and a compressed copy of the big binaries (`scripts/fast-image.sh`).
+
+The Pi has no clock of its own. Pours made before the network has told the time
+carry the uptime instead (`server/clock.js`), and are sent with their real time
+once it is known.
 
 ### System updates
 

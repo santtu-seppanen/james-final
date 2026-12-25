@@ -41,13 +41,23 @@ jobs:
         env:
           APP_VERSION: ${{ github.sha }}
 
+      # One file each: the Pi's card is slow to open the hundreds the
+      # dependencies are made of.
+      - name: Bundle the server and test the bundle
+        working-directory: server
+        run: |
+          esbuild=../ui/node_modules/.bin/esbuild
+          $esbuild index.js --bundle --platform=node --target=node22 --outfile=james.js
+          $esbuild cloud-sync.js --bundle --platform=node --target=node22 --outfile=james-sync.js
+          JAMES_ENTRY=james.js npx jest index.test
+
       - name: Check the scripts
         run: for f in scripts/*.sh; do sh -n "$f"; done
 
       - name: Publish to the live branch
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
-          (cd server && npm ci --omit=dev)
+          rm -rf server/node_modules
           echo "$GITHUB_SHA" > server/VERSION
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com

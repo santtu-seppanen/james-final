@@ -5,7 +5,7 @@
 set -e
 export DEBIAN_FRONTEND=noninteractive
 
-browser() { dpkg-query -W -f '${Version}' chromium; }
+browser() { dpkg-query -W -f '${Version}' cog libwpewebkit-2.0-1; }
 BEFORE=$(browser)
 
 dpkg --configure -a # if the power went during the last update
@@ -17,6 +17,9 @@ apt-get clean
 # A browser whose files were replaced under it breaks sooner or later. Start
 # the new one, but not in the middle of somebody's drink.
 if [ "$(browser)" != "$BEFORE" ]; then
+  sh "$(dirname "$0")/fast-image.sh"
+  umount -l /run/jamesfast 2> /dev/null || true
+  systemctl start run-jamesfast.mount || true
   while curl -sf http://localhost:8000/api/version | grep -q '"pouring":true'; do sleep 10; done
   systemctl restart kiosk
 fi

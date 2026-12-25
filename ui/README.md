@@ -1,6 +1,6 @@
 # James kiosk UI
 
-The touchscreen app that runs full-screen in Chromium on the Pi, next to
+The touchscreen app that runs full-screen on the Pi, next to
 the bottles. Preact + TypeScript + Vite; talks to `../server` over REST and
 Server-Sent Events (see `src/api.ts`, `src/App.tsx`).
 
@@ -33,8 +33,8 @@ Touches go through `src/tap.ts`: a finger may slide a little and still press.
 line in its `DRINKS` table, and the file name is the recipe's `imageUrl`.
 Pictures are 320 px: the screen never shows them larger than 260.
 
-The Pi draws the page without a GPU, so avoid CSS `filter` and endless
-animations: they are redrawn on every frame.
+The Pi is slow: avoid CSS `filter` and endless animations, they are redrawn on
+every frame. The kiosk's browser is WPE WebKit, so try things in Safari too.
 
 ## Design tokens
 
