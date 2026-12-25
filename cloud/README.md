@@ -42,6 +42,15 @@ Pi's Node 10 `require()`s them, so both sides validate with the same code.
   setting, add a field to `settings-schema.js`** — the UI, validation and
   defaults follow.
 
+
+## Trends
+
+James is used in bursts, weeks apart, so the Trends tab counts by party, not by
+calendar: pours belong together until six hours pass without one
+(`src/parties.js`, `public/trends.js`). It shows the last party against the
+usual one, what to buy before the next, how each party went and the favourites.
+Pours are kept for ten years.
+
 ## API
 
 Device (`Authorization: Bearer <DEVICE_TOKEN>`):

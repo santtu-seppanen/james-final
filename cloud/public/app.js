@@ -14,7 +14,7 @@
   var LOW_FILL = 0.2;
   var FAST_POLL_MS = 10000;
   var SLOW_POLL_MS = 30000;
-  var STATS_HOURS = 24 * 7;
+  var STATS_HOURS = 24 * 365; // used in bursts: a week is usually empty
   var IMAGE_NAMES = [
     'cranberry_lime', 'drink', 'gin_tonic', 'ginrickey', 'grey_drink', 'humppaleka', 'margarita', 'mikahakkinen',
     'moukku', 'red_drink', 'rum_coke', 'screwdriver', 'sea_breeze', 'tequila_sunrise', 'vodka', 'whiskey',
@@ -28,6 +28,7 @@
     current: null, // {version (revision counter), etag, config, ...} or null when nothing is published
     draft: null,
     stats: null,
+    trends: null,
     tab: 'home',
     publishing: false,
   };
@@ -198,12 +199,14 @@
         throw e;
       }),
       api('GET', '/api/admin/stats?hours=' + STATS_HOURS),
+      api('GET', '/api/admin/trends'),
     ])
       .then(function (results) {
         state.schema = results[0];
         state.overview = results[1];
         state.current = results[2];
         state.stats = results[3];
+        state.trends = results[4];
         if (state.current) {
           state.draft = clone(state.current.config);
           showNotice('');
@@ -229,12 +232,17 @@
     return Promise.all([
       api('GET', '/api/admin/overview'),
       api('GET', '/api/admin/stats?hours=' + STATS_HOURS),
+      api('GET', '/api/admin/trends'),
     ])
       .then(function (results) {
         state.overview = results[0];
         state.stats = results[1];
+        var changed = canonical(results[2].parties) !== canonical(state.trends && state.trends.parties) || canonical(results[2].supplies) !== canonical(state.trends && state.trends.supplies);
+        state.trends = results[2];
         renderStatus();
         renderDevice();
+        // Redrawing would take the pointer's tooltip away: only for news.
+        if (changed) renderTrends();
       })
       .catch(function (e) {
         if (e.message !== 'unauthorized') $('status-text').textContent = 'Could not reach backend';
@@ -260,6 +268,7 @@
     renderStatus();
     renderTabs();
     renderDevice();
+    renderTrends();
     renderBottles();
     renderRecipes();
     renderSettings();
@@ -274,13 +283,15 @@
       badge.className = 'status-badge status-badge--unknown';
       text.textContent = 'Device never seen';
     } else {
-      badge.className = 'status-badge ' + (device.online ? 'status-badge--online' : 'status-badge--offline');
-      text.textContent = device.online ? 'Online' : 'Offline';
+      badge.className = 'status-badge ' + (device.online ? 'status-badge--online' : 'status-badge--unknown');
+      text.textContent = device.online ? 'Online' : 'Off · last on ' + formatRelative(device.lastSeen);
     }
 
     var offline = $('offline-banner');
-    if (device && !device.online) {
-      offline.textContent = 'The device has not checked in since ' + formatRelative(device.lastSeen) + ' (' + formatDate(device.lastSeen) + '). Published changes will be applied when it is back.';
+    // James is unplugged most of the time: being off is not a fault. It only
+    // matters when something is waiting for it.
+    if (device && !device.online && state.overview.pending) {
+      offline.textContent = 'James is off (last on ' + formatDate(device.lastSeen) + '). Your changes are saved and go in when it is next switched on.';
       offline.hidden = false;
     } else if (device && device.serverReachable === false) {
       offline.textContent = 'The device checks in, but its drink server (index.js) is not responding - drinks cannot be poured right now.';
@@ -295,7 +306,7 @@
       pending.className = 'banner banner--error';
       pending.textContent = 'The device rejected the current config: ' + (device.appliedConfig.error || 'unknown error') + '. It keeps running its previous config.';
       pending.hidden = false;
-    } else if (state.overview && state.overview.pending && current) {
+    } else if (state.overview && state.overview.pending && current && device && device.online) {
       pending.className = 'banner banner--info';
       pending.textContent = 'Changes saved - waiting for the device to apply them (it polls about once a minute)…';
       pending.hidden = false;
@@ -313,6 +324,10 @@
     Array.prototype.forEach.call(document.querySelectorAll('.tab-panel'), function (panel) {
       panel.hidden = panel.dataset.panel !== state.tab;
     });
+  }
+
+  function renderTrends() {
+    if (state.tab === 'trends') window.JamesTrends.render($('trends'), state.trends);
   }
 
   function renderDevice() {
@@ -367,7 +382,7 @@
       );
     });
 
-    $('stats-window').textContent = stats ? '(last ' + Math.round(stats.hours / 24) + ' days)' : '';
+    $('stats-window').textContent = stats ? '(last 12 months)' : '';
     var top = $('d-top');
     top.innerHTML = '';
     if (!stats || !stats.perRecipe.length) top.innerHTML = '<li class="empty-state">No pours in this period.</li>';
@@ -754,6 +769,7 @@
     tab.addEventListener('click', function () {
       state.tab = tab.dataset.tab;
       renderTabs();
+      renderTrends();
     });
   });
 

@@ -7,10 +7,12 @@
 //   GET  /api/admin/bottles                   the live bottle setup
 //   PUT  /api/admin/bottles                   {bottles} -> replaces it at once, no version
 //   GET  /api/admin/stats?hours=              pours, per-recipe/per-bottle totals, history
+//   GET  /api/admin/trends                    party by party (src/parties.js), and supplies for the next
 //   GET  /api/admin/schema                    settings schema + validation constants
 
 import {json, error, readJson, HttpError, authorOf} from '../http.js';
 import {getCurrent, getEffective, getBottleSetup, publish, setBottleSetup} from '../config-store.js';
+import {partiesFrom, supplies} from '../parties.js';
 import validate from '../../shared/config-validate.js';
 import settingsSchema from '../../shared/settings-schema.js';
 
@@ -190,6 +192,19 @@ export async function stats(request, env) {
       errorCount: h.error_count,
     })),
   });
+}
+
+export async function trends(request, env) {
+  const [pours, row] = await Promise.all([
+    env.DB.prepare('SELECT friendly_name, ingredients_json, poured_at FROM pours WHERE device_id = ? ORDER BY poured_at DESC LIMIT 10000')
+      .bind(env.DEVICE_ID)
+      .all(),
+    env.DB.prepare('SELECT bottles_json FROM device_state WHERE device_id = ?').bind(env.DEVICE_ID).first(),
+  ]);
+  const parties = partiesFrom(
+    (pours.results ?? []).map((p) => ({pouredAt: p.poured_at, friendlyName: p.friendly_name, ingredients: parseJsonColumn(p.ingredients_json, null)})),
+  );
+  return json({serverTime: new Date().toISOString(), parties, supplies: supplies(parties, parseJsonColumn(row?.bottles_json, []))});
 }
 
 export function schema() {

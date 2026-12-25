@@ -36,6 +36,7 @@
       <div id="app" hidden>
         <nav class="tabs" role="tablist" aria-label="Sections">
           <button type="button" class="tab" data-tab="home" role="tab">Home</button>
+          <button type="button" class="tab" data-tab="trends" role="tab">Trends</button>
           <button type="button" class="tab" data-tab="bottles" role="tab">Bottles</button>
           <button type="button" class="tab" data-tab="recipes" role="tab">Recipes</button>
           <button type="button" class="tab" data-tab="settings" role="tab">Settings</button>
@@ -66,6 +67,11 @@
               <table class="table"><thead><tr><th>Drink</th><th>Alcohol</th><th>When</th></tr></thead><tbody id="d-pours"></tbody></table>
             </div>
           </div>
+        </section>
+
+        <!-- Trends (trends.js) -->
+        <section class="tab-panel" data-panel="trends" role="tabpanel" hidden>
+          <div id="trends"></div>
         </section>
 
         <!-- Bottles -->
@@ -157,6 +163,7 @@
         <a href="https://github.com/santtu-seppanen/james-final">Source on GitHub</a>
       </footer>
     </main>
+    <script src="trends.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

@@ -16,6 +16,7 @@ const ADMIN_ROUTES = [
   ['GET', /^\/api\/admin\/bottles$/, admin.getBottles],
   ['PUT', /^\/api\/admin\/bottles$/, admin.putBottles],
   ['GET', /^\/api\/admin\/stats$/, admin.stats],
+  ['GET', /^\/api\/admin\/trends$/, admin.trends],
   ['GET', /^\/api\/admin\/schema$/, admin.schema],
 ];
 

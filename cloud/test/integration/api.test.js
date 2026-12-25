@@ -162,6 +162,12 @@ test('device stats ingest, overview and stats', async () => {
   assert.equal(stats.body.history.length, 1, 'history is sampled at most every 5 min');
   assert.equal(stats.body.history[0].drinksServed, 12);
 
+  const trends = await admin('GET', '/api/admin/trends');
+  assert.equal(trends.status, 200, trends.text);
+  assert.equal(trends.body.parties.reduce((n, p) => n + p.glasses, 0), 2);
+  assert.ok(trends.body.supplies.some((s) => s.name === 'vodka'));
+  assert.equal((await device('GET', '/api/admin/trends')).status, 401);
+
   assert.equal((await device('POST', '/api/device/stats', undefined, {'content-type': 'application/json'})).status, 400);
 });
 

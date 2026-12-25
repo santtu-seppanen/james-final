@@ -14,7 +14,7 @@ import validate from '../../shared/config-validate.js';
 
 const HISTORY_MIN_INTERVAL_MS = 5 * 60 * 1000;
 const HISTORY_RETENTION_DAYS = 30;
-const POURS_RETENTION_DAYS = 365;
+const POURS_RETENTION_DAYS = 10 * 365; // a few parties a year: the trends need all of them
 const MAX_ERRORS = 50;
 const MAX_POURS_PER_REPORT = 200;
 const MAX_LIST = 64;
