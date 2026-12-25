@@ -11,6 +11,10 @@ describe('config', () => {
     expect(configProblem(Object.assign({}, config, {slotPositionsMm: [1, 2, 3, 4, 5, 900]}), 6)).toMatch('[5]');
   });
 
+  test('an END switch needs a pin', () => {
+    expect(configProblem(Object.assign({}, config, {useEndSwitch: true}), 6)).toMatch('pins.end');
+  });
+
   test('shot positions follow the spacing and stay on the axis', () => {
     expect(shotPositions(config, 0, 3)).toEqual([100, 150, 200]);
     expect(shotPositions(config, 5, 6)).toBe(null);

@@ -81,6 +81,11 @@ body,
   margin: 0;
 }
 
+/* Two fingers on the kiosk must not zoom the page: there is no way back. */
+html {
+  touch-action: pan-x pan-y;
+}
+
 body {
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   font-size: var(--fs-body);

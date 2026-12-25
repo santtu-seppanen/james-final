@@ -65,12 +65,12 @@
 | Stepper DIR | 13 | 27 | `server/actuator.py` |
 | Stepper ENABLE | 15 | 22 | `server/actuator.py` |
 | Limit switch HOME (NC) | 16 | 23 | `server/actuator.py` |
-| Limit switch END (NC) | 18 | 24 | `server/actuator.py` |
+| Shutdown button, GND | 18, 20 | 24 | `gpio-shutdown` overlay |
 | Green LED (ready), GND | 21, 25 | 9 | `server/status-leds.js` |
 | Red LED (fault), GND | 37, 39 | 26 | `server/status-leds.js` |
 | Display +5 V / GND | 4 / 6 | - | - |
 | Common ground | 34 | - | - |
-| Limit switch grounds | 14, 20 | - | - |
+| Limit switch HOME ground | 14 | - | - |
 
 Each LED needs its own series resistor (330 ohm). Green steady = ready, green
 blinking = pouring, red = fault: the last pour was cut short, ServoBlaster is
@@ -113,15 +113,20 @@ To calibrate, on the Pi (motor free to move, a hand on the 24 V switch):
 4. Set `"enabled": true` and `sudo systemctl start james`.
 
 `stepsPerMm` 40 is only a guess (8 microsteps, 40 mm of belt per turn).
-`useEndSwitch: false` runs without the END switch; an unconnected END input
-reads as pressed. `shotSpacingMm` is the distance between shot glasses on the
+There is only a HOME switch, so nothing stops the carriage at the far end:
+put it in the middle by hand before the first `home`, and set `travelMm` a
+little shorter than the real track. For an END switch (NC to ground) add
+`"end": <BCM pin>` to `pins` and set `useEndSwitch` to `true`. `shotSpacingMm` is the distance between shot glasses on the
 carriage (negative if they trail the other way); without it shot mode is refused.
 
 ### Shutting down
 
 The power button on the home screen asks first, then runs `systemctl
 poweroff` through `POST /api/shutdown`, which only answers the Pi itself and
-refuses while pouring. Starting again takes a power cycle.
+refuses while pouring. The physical button (pins 18 and 20, connects to ground
+when pressed) works even if the screen is stuck, but does not wait for a pour
+to finish. `setup-pi.sh` turns it on; it needs a reboot. Starting again takes a
+power cycle.
 
 ### AI-generated drinks
 

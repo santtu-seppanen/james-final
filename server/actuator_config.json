@@ -1,8 +1,8 @@
 {
   "enabled": false,
-  "pins": {"step": 17, "dir": 27, "enable": 22, "home": 23, "end": 24},
+  "pins": {"step": 17, "dir": 27, "enable": 22, "home": 23},
   "invertDir": false,
-  "useEndSwitch": true,
+  "useEndSwitch": false,
   "stepsPerMm": 40,
   "travelMm": 800,
   "parkMm": 5,

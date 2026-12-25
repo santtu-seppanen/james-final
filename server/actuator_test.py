@@ -40,11 +40,14 @@ class FakeGpio:
         return int(self.at >= self.length * self.per_mm)
 
 
-def make(at_mm, **kwargs):
+def make(at_mm, end_switch=True, **kwargs):
     with open(os.path.join(HERE, "actuator_config.json")) as f:
         config = json.load(f)
     # A short, fast axis, so that the tests don't take minutes.
     config.update(stepsPerMm=5, travelMm=100, speedMmS=800, homeSpeedMmS=800, accelMmS2=20000)
+    config["useEndSwitch"] = end_switch
+    if end_switch:
+        config["pins"]["end"] = 25
     gpio = FakeGpio(config, at_mm, **kwargs)
     return actuator.Actuator(gpio, config, threading.Event()), gpio
 
@@ -74,6 +77,12 @@ class ActuatorTest(unittest.TestCase):
         a, gpio = make(60, wrong_way=True)
         self.assertIn("invertDir", actuator.handle(a, "home"))
         self.assertEqual(gpio.out[gpio.pins["enable"]], gpio.HIGH)
+
+    def test_works_without_an_end_switch(self):
+        a, gpio = make(37, end_switch=False)
+        self.assertEqual(actuator.handle(a, "home"), "ok 5.00")
+        self.assertEqual(actuator.handle(a, "move 100"), "ok 100.00")
+        self.assertEqual(gpio.at, 500)
 
     def test_broken_home_wire(self):
         a, _ = make(60, home_wire_ok=False)

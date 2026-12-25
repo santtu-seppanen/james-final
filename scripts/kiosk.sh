@@ -11,5 +11,5 @@ sed -i 's/"exited_cleanly": *false/"exited_cleanly": true/; s/"exit_type": *"Cra
 
 exec chromium-browser --kiosk --incognito --noerrdialogs --disable-infobars \
   --disable-translate --check-for-update-interval=31536000 \
-  --overscroll-history-navigation=0 --disk-cache-dir=/tmp/chromium-cache \
+  --overscroll-history-navigation=0 --disable-pinch --disk-cache-dir=/tmp/chromium-cache \
   http://localhost:8000

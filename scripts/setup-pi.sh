@@ -57,7 +57,14 @@ grep -q '^boot_delay=' /boot/config.txt || echo 'boot_delay=0' | sudo tee -a /bo
 
 # Hold the stepper driver's EN (GPIO 22, active low) high from power-on, so the
 # motor stays off until server/actuator.py wants it.
-grep -q '^gpio=22=op,dh' /boot/config.txt || echo 'gpio=22=op,dh' | sudo tee -a /boot/config.txt > /dev/null
+grep -q '^gpio=22=op,dh' /boot/config.txt || printf '[all]\ngpio=22=op,dh\n' | sudo tee -a /boot/config.txt > /dev/null
+# Shutdown button between pins 18 (GPIO 24) and 20 (GND). Handled by the kernel
+# and systemd, so it works even if the kiosk or the drink server is stuck.
+SHUTDOWN_OVERLAY='dtoverlay=gpio-shutdown,gpio_pin=24,active_low=1,gpio_pull=up,debounce=200'
+if ! grep -qxF "$SHUTDOWN_OVERLAY" /boot/config.txt; then
+  sudo sed -i '/^dtoverlay=gpio-shutdown/d' /boot/config.txt
+  printf '[all]\n%s\n' "$SHUTDOWN_OVERLAY" | sudo tee -a /boot/config.txt > /dev/null
+fi
 python3 -c 'import RPi.GPIO' 2> /dev/null || sudo apt-get install -y python3-rpi.gpio ||
   echo "WARNING: python3-rpi.gpio is missing, the glass carriage will not work" >&2
 

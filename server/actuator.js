@@ -29,6 +29,7 @@ function configProblem(config, slotCount) {
     if (!isNumber(config[positive[i]]) || config[positive[i]] <= 0) return positive[i] + ' must be a positive number';
   }
   if (!isNumber(config.settleMs) || config.settleMs < 0) return 'settleMs must be a number';
+  if (config.useEndSwitch && !isNumber((config.pins || {}).end)) return 'useEndSwitch needs pins.end';
   var positions = config.slotPositionsMm;
   if (!Array.isArray(positions) || positions.length !== slotCount) return 'slotPositionsMm needs ' + slotCount + ' positions';
   for (var s = 0; s < positions.length; s++) {

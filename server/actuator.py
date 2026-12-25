@@ -53,7 +53,8 @@ class Actuator:
         self.homed = False
         pins = config["pins"]
         self.step_pin, self.dir_pin, self.en_pin = pins["step"], pins["dir"], pins["enable"]
-        self.home_pin, self.end_pin = pins["home"], pins["end"]
+        self.home_pin = pins["home"]
+        self.end_pin = pins["end"] if config["useEndSwitch"] else None
         gpio.setwarnings(False)
         gpio.setmode(gpio.BCM)
         # EN is active low: high = motor off.
@@ -63,7 +64,8 @@ class Actuator:
         # Normally closed switches to ground: a pressed switch and a broken
         # wire both read high.
         gpio.setup(self.home_pin, gpio.IN, pull_up_down=gpio.PUD_UP)
-        gpio.setup(self.end_pin, gpio.IN, pull_up_down=gpio.PUD_UP)
+        if self.end_pin is not None:
+            gpio.setup(self.end_pin, gpio.IN, pull_up_down=gpio.PUD_UP)
 
     def mm(self):
         return self.position / self.steps_per_mm
@@ -76,7 +78,7 @@ class Actuator:
         return self._pressed(self.home_pin)
 
     def at_end(self):
-        return bool(self.c["useEndSwitch"]) and self._pressed(self.end_pin)
+        return self.end_pin is not None and self._pressed(self.end_pin)
 
     def _run(self, steps, direction, speed, accel, until):
         """Step until `steps` are done or until() is true. Returns True for until()."""
