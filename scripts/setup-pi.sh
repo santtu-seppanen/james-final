@@ -68,13 +68,12 @@ done
 printf '[connection]\nwifi.powersave=2\n' | sudo tee /etc/NetworkManager/conf.d/james.conf > /dev/null
 
 {
-  crontab -l 2> /dev/null | grep -v "$REPO_DIR/"
+  echo 'PATH=/usr/local/bin:/usr/bin:/bin'
+  # Anything else in there stays. (grep fails when there is nothing.)
+  crontab -l 2> /dev/null | grep -v -e "$REPO_DIR/" -e '^PATH=' || true
   echo "*/5 * * * * sh $REPO_DIR/scripts/deploy.sh >> $REPO_DIR/deploy.log 2>&1"
   echo "* * * * * node $REPO_DIR/server/cloud-sync.js >> $REPO_DIR/cloud-sync.log 2>&1"
-} | sed '1{/^$/d}' > /tmp/james-cron
-sed -i '1iPATH=/usr/local/bin:/usr/bin:/bin' /tmp/james-cron
-awk '!/^PATH=/ || !seen++' /tmp/james-cron | crontab -
-rm /tmp/james-cron
+} | crontab -
 
 [ -f ui/build/index.html ] || sh scripts/build.sh
 sudo systemctl enable james.service kiosk.service
