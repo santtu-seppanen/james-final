@@ -18,10 +18,14 @@ if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
   git reset -q --hard origin/main
 fi
 # Compared to VERSION, not to git: a build that failed is tried again.
-if [ "$(git rev-parse HEAD)" != "$(cat server/VERSION 2> /dev/null)" ]; then
+OLD=$(cat server/VERSION 2> /dev/null || true)
+if [ -n "$OLD" ] && git diff --quiet "$OLD" HEAD -- server ui cloud/shared 2> /dev/null; then
+  : # nothing that runs here has changed
+else
   sh scripts/build.sh
   sudo systemctl restart james
-elif ! systemctl is-active --quiet james; then
+fi
+if ! systemctl is-active --quiet james; then
   echo "$(date '+%F %T') james was not running, starting it"
   sudo systemctl start james
 fi

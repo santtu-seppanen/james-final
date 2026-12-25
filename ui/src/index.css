@@ -66,9 +66,10 @@ body,
   margin: 0;
 }
 
-/* Two fingers on the kiosk must not zoom the page: there is no way back. */
+/* Nothing here scrolls or zooms, so the browser needn't wait to find out
+   whether a touch is going to. */
 html {
-  touch-action: pan-x pan-y;
+  touch-action: none;
 }
 
 body {
@@ -100,7 +101,7 @@ select {
 
 button {
   cursor: pointer;
-  touch-action: manipulation; /* no double-tap zoom delay */
+  touch-action: none;
 }
 
 button:focus-visible,

@@ -16,7 +16,7 @@ interface Props {
 // front drink is named, with its ingredients underneath. Whatever is in
 // front is what the Pour button serves.
 const PX_PER_DRINK = 90; // how far a finger drags the ring by one drink
-const TAP_SLOP_PX = 8;
+const TAP_SLOP_PX = 18;
 const GAP_FRACTION = 0.05; // empty space between neighbouring drinks, of the width
 const SCALE_MIN = 0.5;
 const SCALE_RANGE = 0.5;

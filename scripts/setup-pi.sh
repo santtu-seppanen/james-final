@@ -101,7 +101,7 @@ printf '[connection]\nwifi.powersave=2\n' | sudo tee /etc/NetworkManager/conf.d/
   # Anything else in there stays. (grep fails when there is nothing.)
   crontab -l 2> /dev/null | grep -v -e "$REPO_DIR/" -e '^PATH=' || true
   echo "*/5 * * * * sh $REPO_DIR/scripts/deploy.sh >> $REPO_DIR/deploy.log 2>&1"
-  echo "* * * * * node $REPO_DIR/server/cloud-sync.js >> $REPO_DIR/cloud-sync.log 2>&1"
+  echo "* * * * * nice -n 19 node $REPO_DIR/server/cloud-sync.js >> $REPO_DIR/cloud-sync.log 2>&1"
 } | crontab -
 
 sudo tee /etc/logrotate.d/james > /dev/null << EOF
