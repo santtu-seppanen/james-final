@@ -50,18 +50,6 @@ function publishedConfig(version, overrides) {
   return {status: 200, body: {version, etag: '"v' + version + '-abc"', publishedAt: '2026-11-10T10:00:00Z', config}};
 }
 
-function metrics(drinksServed, alcohol, splits) {
-  return {
-    containers: [
-      {title: 'James Bottles', controls: []},
-      {
-        title: 'James Drinks',
-        controls: [{summaries: [{items: [{title: 'Drinks served:', value: drinksServed}, {title: 'Alcohol poured (ml):', value: alcohol}]}], metrics: splits || []}],
-      },
-    ],
-  };
-}
-
 const BACKOFF_MAX = 15 * 60 * 1000;
 
 let dataDir;
@@ -99,7 +87,7 @@ beforeEach(() => {
   ]);
   writeJson('recipes_config.json', {old: {friendlyname: 'Old drink', ingredients: [{name: 'vodka', serving: 25}], imageUrl: 'vodka'}});
   writeJson('available_bottles_config.json', ['vodka', 'empty']);
-  writeJson('metrics.json', metrics(10, 500, [{title: 'Old drink', value: 10}]));
+  writeJson('metrics.json', {drinksServed: 10, alcoholServedMl: 500});
   cloud = fakeCloud();
   clock = Date.parse('2026-11-10T12:00:00Z');
 });
@@ -402,9 +390,20 @@ describe('offline behaviour', () => {
     }
   });
 
+  it('asks for everything again when a file has been damaged', async () => {
+    cloud.on('/api/device/config', publishedConfig(3), publishedConfig(3));
+    await makeClient().runOnce();
+    fs.writeFileSync(path.join(dataDir, 'recipes_config.json'), '{"vodkat');
+    clock += BACKOFF_MAX;
+    await makeClient().runOnce();
+    const last = cloud.calls.filter((c) => c.path === '/api/device/config').pop();
+    expect(last.headers['if-none-match']).toBeUndefined();
+    expect(readJson('recipes_config.json').vodkatonic).toBeDefined();
+  });
+
   it('is a separate process: the drink server does not load it', () => {
     const index = fs.readFileSync(path.join(__dirname, 'index.js'), 'utf8');
-    expect(index).not.toMatch(/cloud-sync/);
+    expect(index).not.toMatch(/require\(.*cloud-sync/);
   });
 
   it('refuses to send the token over plain http (except localhost)', async () => {
@@ -449,23 +448,7 @@ describe('stats', () => {
     expect(lastStats().bottleCounters).toEqual({vodka: {pours: 2, ml: 50}});
   });
 
-  it('derives pours from metrics.json deltas when there is no pours.jsonl', async () => {
-    cycle(3);
-    await makeClient().runOnce();
-    expect(lastStats().pours).toEqual([]); // first cycle only sets the baseline
-    writeJson('metrics.json', metrics(12, 550, [{title: 'Old drink', value: 12}]));
-    await makeClient().runOnce();
-    expect(lastStats().pours).toEqual([
-      {recipeId: 'old', friendlyName: 'Old drink', alcoholMl: 25, pouredAt: '2026-11-10T12:00:00.000Z'},
-      {recipeId: 'old', friendlyName: 'Old drink', alcoholMl: 25, pouredAt: '2026-11-10T12:00:00.000Z'},
-    ]);
-    // Backend restart resets the in-memory counters: no phantom pours
-    writeJson('metrics.json', metrics(1, 25, [{title: 'Old drink', value: 1}]));
-    await makeClient().runOnce();
-    expect(lastStats().pours).toEqual([]);
-  });
-
-  it('prefers pours.jsonl and only reports new lines', async () => {
+  it('reports only the new lines of pours.jsonl', async () => {
     cycle(3);
     const file = path.join(dataDir, 'pours.jsonl');
     fs.writeFileSync(file, JSON.stringify({ts: '2026-11-10T11:30:00Z', recipeId: 'old', friendlyname: 'Old drink', alcoholMl: 25}) + '\n');
@@ -491,20 +474,6 @@ describe('stats', () => {
     const posts = cloud.calls.filter((c) => c.path === '/api/device/stats');
     expect(posts.length).toBe(2);
     expect(posts[1].body.pours).toEqual([expect.objectContaining({recipeId: 'old', pouredAt: '2026-11-10T11:30:00Z'})]);
-  });
-
-  it('does not lose metrics.json pours while the cloud is down', async () => {
-    cycle(1);
-    await makeClient().runOnce(); // baseline: 10 served
-    writeJson('metrics.json', metrics(11, 525, [{title: 'Old drink', value: 11}]));
-    cloud.on('/api/device/config', {status: 304, body: null});
-    cloud.on('/api/version', {status: 200, body: {}});
-    cloud.on('/api/device/stats', {status: 503, body: {}});
-    await makeClient().runOnce();
-    clock += BACKOFF_MAX;
-    cycle(1);
-    await makeClient().runOnce();
-    expect(lastStats().pours).toEqual([expect.objectContaining({recipeId: 'old'})]);
   });
 
   it('sends at most 200 pours per report and the rest on the next one', async () => {

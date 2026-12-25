@@ -3,6 +3,7 @@
 export function humanPourError(message?: string): string {
   if (!message) return 'James couldn’t start pouring. Try again.';
   const m = message.toLowerCase();
+  if (m === 'stopped') return 'You stopped the pour. The glass has what was poured so far.';
   if (m.includes('not enough left')) return 'A bottle ran dry - ask for a refill and try again.';
   if (m.startsWith('actuator:')) return 'The glass carriage stopped, so the pour was cut short. Check that nothing is in its way.';
   if (m.includes('unknown bottle')) return 'One of the ingredients isn’t loaded any more. Pick another drink.';

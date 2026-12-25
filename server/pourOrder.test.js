@@ -1,4 +1,4 @@
-const {isSpirit, pourOrder, planPour} = require('./pourOrder');
+const {isSpirit, pourOrder, planPour, pourProblem} = require('./pourOrder');
 
 const bottles = [
   {name: 'cranberry', serving: 50},
@@ -39,5 +39,19 @@ describe('planPour', () => {
   it('counts a part shot as a whole slot and never plans zero', () => {
     expect(planPour([{name: 'vodka', serving: 10}], bottles).totalSlots).toBe(1);
     expect(planPour([], bottles).totalSlots).toBe(1);
+  });
+});
+
+describe('pourProblem', () => {
+  const loaded = [{name: 'gin', serving: 50, capacity: 100}, {name: 'orangejuice', serving: 50, capacity: 0}];
+  it('lets through what the bottles can give', () => {
+    expect(pourProblem([{name: 'Gin', serving: 100}, {name: 'soda', serving: 50, manual: true}], loaded)).toBeNull();
+  });
+  it('refuses what is missing, dry or nothing at all', () => {
+    expect(pourProblem([{name: 'rum', serving: 50}], loaded)).toMatch('Unknown bottle');
+    expect(pourProblem([{name: 'gin', serving: 150}], loaded)).toMatch('not enough left');
+    expect(pourProblem([{name: 'orange juice', serving: 50}], loaded)).toMatch('not enough left');
+    expect(pourProblem([{name: 'soda', serving: 50, manual: true}], loaded)).toMatch('Nothing');
+    expect(pourProblem(undefined, loaded)).toMatch('Nothing');
   });
 });

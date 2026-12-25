@@ -15,7 +15,9 @@ function createServos(options) {
 
   // Each overlay instance is a pwmchip of its own; the device tree says which
   // pin it drives: <controller, pin, flags>, 4 bytes each.
+  const chips = {};
   function chipFor(pin) {
+    if (chips[pin]) return chips[pin];
     const chip = files
       .readdirSync(ROOT)
       .filter((name) => name.startsWith('pwmchip'))
@@ -27,7 +29,8 @@ function createServos(options) {
         }
       });
     if (!chip) throw new Error('no PWM on GPIO ' + pin + ': run scripts/setup-pi.sh and reboot');
-    return ROOT + '/' + chip;
+    chips[pin] = ROOT + '/' + chip;
+    return chips[pin];
   }
 
   function channel(pin) {
@@ -67,6 +70,7 @@ function createServos(options) {
   }
 
   // What keeps these pins from working, or null.
+  // (Found once, a chip stays: there is no need to look for it every time.)
   function problem(pins) {
     try {
       pins.forEach(chipFor);

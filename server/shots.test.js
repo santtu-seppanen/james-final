@@ -1,20 +1,4 @@
-const {SHOT_COUNT, planShots, shotBottles} = require('./shots');
-
-describe('planShots', () => {
-  test('fills five glasses with the belt moving between them', () => {
-    const plan = planShots({slotMs: 8000, beltMs: 3000});
-    expect(SHOT_COUNT).toBe(5);
-    expect(plan.fills).toEqual([0, 11000, 22000, 33000, 44000]);
-    expect(plan.belts).toEqual([8000, 19000, 30000, 41000]);
-    expect(plan.totalMs).toBe(5 * 8000 + 4 * 3000);
-  });
-
-  test('never moves the belt after the last glass', () => {
-    const plan = planShots({slotMs: 1000, beltMs: 500, count: 3});
-    expect(plan.belts.length).toBe(2);
-    expect(plan.totalMs).toBe(3 * 1000 + 2 * 500);
-  });
-});
+const {shotBottles} = require('./shots');
 
 describe('shotBottles', () => {
   const bottles = [

@@ -1,7 +1,6 @@
-import {useEffect, useRef, useState} from 'preact/hooks';
+import {useEffect, useState} from 'preact/hooks';
 import type {Bottle, PourResult, Recipe} from '../types';
 import {drinkColor, rgbString} from '../drinkColor';
-import {features} from '../features';
 import {useCountdown} from '../hooks';
 import {recipeImage} from '../images';
 import {BottleStrip} from './BottleStrip';
@@ -13,41 +12,30 @@ interface Props {
   servos: boolean[];
   // null while the guest is still setting the glass: nothing is poured yet.
   result: PourResult | null;
-  show: boolean;
+  onStop: () => Promise<unknown>;
   onDone: () => void;
 }
 
-// State diagram (pouring + show), see also ui/README.md:
-//
-//   confirm --/drinkme ok--> pouring --pourTime elapsed--> done
-//                              |  \
-//                              |   `-- Skip show (show on) -> pouring, music off
-//                              `-- E-stop (feature) -> locked (PIN to clear)
-//
-// The countdown is local: the server returns pourTime and fires servo
-// timers on its own, so this screen just has to look right until then.
-export function PouringScreen({recipe, bottles, servos, result, show, onDone}: Props) {
+// The countdown is local: the server says how long the pour takes and pours
+// by itself, so this screen just has to look right until then. If the pour
+// ends early the server says so (pourError) and App shows another screen.
+export function PouringScreen({recipe, bottles, servos, result, onStop, onDone}: Props) {
   const color = drinkColor(recipe);
   const secondsLeft = useCountdown(result ? result.pourTime : 0);
-  const [skipped, setSkipped] = useState(false);
-  const finished = useRef(false);
+  const [stopping, setStopping] = useState(false);
 
   useEffect(() => {
     if (!result) return;
-    const id = window.setTimeout(() => {
-      finished.current = true;
-      onDone();
-    }, result.pourTime);
+    const id = window.setTimeout(onDone, result.pourTime);
     return () => window.clearTimeout(id);
-    // onDone identity may change on parent re-render; the timer only needs
-    // to fire once for this pour.
+    // onDone changes with every render of App; one timer for this pour is enough.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result]);
 
-  // Beat pulse: the backend will return show.bpm once show mode exists
-  // (issue #4). Fixed-BPM fallback is silent, as the prompt asks.
-  const bpm = show && !skipped && result ? (result.show && result.show.bpm) || 120 : 0;
-  const beatMs = bpm > 0 ? Math.round(60000 / bpm) : 0;
+  function stop() {
+    setStopping(true);
+    onStop().catch(() => setStopping(false));
+  }
 
   const activeIndex = servos.findIndex(Boolean);
   const activeBottle = activeIndex >= 0 ? bottles[activeIndex] : undefined;
@@ -56,11 +44,10 @@ export function PouringScreen({recipe, bottles, servos, result, show, onDone}: P
 
   return (
     <div
-      className={`pouring${beatMs ? ' pouring--beat' : ''}`}
+      className="pouring"
       style={{
         ['--drink' as string]: rgbString(color),
         ['--drink-soft' as string]: rgbString(color, 0.22),
-        ['--beat' as string]: `${beatMs}ms`,
       }}
       aria-live="polite">
       <div className="pouring__bg" aria-hidden="true" />
@@ -71,11 +58,6 @@ export function PouringScreen({recipe, bottles, servos, result, show, onDone}: P
           <p className="pouring__eyebrow">Now pouring</p>
           <h1 className="pouring__name">{recipe.friendlyname}</h1>
         </div>
-        {show && !skipped && result && result.show && result.show.track && (
-          <p className="pouring__track">
-            <Icon name="music" /> {result.show.track}
-          </p>
-        )}
       </header>
 
       <div className="pouring__center">
@@ -101,14 +83,9 @@ export function PouringScreen({recipe, bottles, servos, result, show, onDone}: P
       </div>
 
       <footer className="pouring__actions">
-        {show && !skipped && (
-          <button className="button button--lg button--ghost" onClick={() => setSkipped(true)}>
-            <Icon name="music" /> Skip show
-          </button>
-        )}
-        {features.estop && (
-          <button className="button button--danger button--lg" onClick={() => {/* POST /api/estop, issue #9 */}}>
-            <Icon name="stop" size={28} /> Stop
+        {result && (
+          <button className="button button--danger button--xl pouring__stop" onClick={stop} disabled={stopping}>
+            <Icon name="stop" size={32} /> {stopping ? 'Stopping…' : 'Stop'}
           </button>
         )}
       </footer>

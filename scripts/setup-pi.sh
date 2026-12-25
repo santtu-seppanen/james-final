@@ -1,10 +1,12 @@
 #!/bin/sh
 # Turns a Raspberry Pi OS Lite (Trixie, 32-bit) into James: installs what is
-# missing, sets the pins and starts the drink server and the kiosk as systemd
-# services. Safe to run again. Run on the Pi from the repo, then reboot:
-#   sh scripts/setup-pi.sh && sudo reboot
+# missing, sets the pins and starts everything as systemd services. Safe to
+# run again. On a new Pi, as the user pi:
 #
-# Needs server/.env (see server/.env.example) for the cloud and the AI drinks.
+#   sudo apt install -y git
+#   git clone --depth 1 -b live https://github.com/santtu-seppanen/james-final.git
+#   cp james-final/server/.env.example james-final/server/.env   # and fill it in
+#   sh james-final/scripts/setup-pi.sh && sudo reboot
 set -e
 cd "$(dirname "$0")/.."
 REPO_DIR="$(pwd)"
@@ -76,7 +78,7 @@ sudo systemctl daemon-reload
 # Services nothing here uses. cloud-init has done its job on the first boot.
 sudo touch /etc/cloud/cloud-init.disabled
 for unit in bluetooth hciuart ModemManager NetworkManager-wait-online rpi-eeprom-update udisks2 \
-            serial-getty@ttyS0 getty@tty1 apt-daily.timer apt-daily-upgrade.timer man-db.timer \
+            serial-getty@ttyS0 serial-getty@ttyAMA0 getty@tty1 apt-daily.timer apt-daily-upgrade.timer man-db.timer \
             cloud-init-local cloud-init-main cloud-init-network cloud-config cloud-final \
             cloud-init-hotplugd.socket e2scrub_reap e2scrub_all.timer dpkg-db-backup.timer \
             keyboard-setup console-setup sshswitch; do
@@ -101,7 +103,6 @@ printf '[connection]\nwifi.powersave=2\n' | sudo tee /etc/NetworkManager/conf.d/
   # Anything else in there stays. (grep fails when there is nothing.)
   crontab -l 2> /dev/null | grep -v -e "$REPO_DIR/" -e '^PATH=' || true
   echo "*/5 * * * * sh $REPO_DIR/scripts/deploy.sh >> $REPO_DIR/deploy.log 2>&1"
-  echo "* * * * * nice -n 19 node $REPO_DIR/server/cloud-sync.js >> $REPO_DIR/cloud-sync.log 2>&1"
 } | crontab -
 
 sudo tee /etc/logrotate.d/james > /dev/null << EOF
@@ -113,8 +114,7 @@ $REPO_DIR/*.log {
 }
 EOF
 
-[ -f ui/build/index.html ] || sh scripts/build.sh
-sudo systemctl enable james.service kiosk.service
+sudo systemctl enable james.service james-sync.service kiosk.service
 sudo systemctl enable --now james-update.timer
 sudo systemctl set-default graphical.target > /dev/null 2>&1
 echo "Done. Now: sudo reboot"

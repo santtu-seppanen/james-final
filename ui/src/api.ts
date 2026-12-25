@@ -11,20 +11,21 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
     headers: {'content-type': 'application/json'},
     body: JSON.stringify(body),
   });
-  // Some answers are JSON inside a JSON string.
-  const text = await response.json();
-  return typeof text === 'string' ? JSON.parse(text) : text;
+  return response.json();
 }
 
-// `show` is only sent when true - the backend ignores it until show mode
-// exists (issue #4), and src/features.ts keeps the button hidden till then.
-export function pourByName(drinkName: string, show = false): Promise<PourResult> {
-  return postJson('/drinkme', show ? {drink: drinkName, show: true} : {drink: drinkName});
+export function pourByName(drinkName: string): Promise<PourResult> {
+  return postJson('/drinkme', {drink: drinkName});
 }
 
 // Shot mode: five shot glasses on the belt, filled one at a time from one bottle.
 export function pourShots(bottle: string): Promise<PourResult> {
   return postJson('/shots', {bottle});
+}
+
+// The server closes the optic and answers everyone with pourError "Stopped".
+export function stopPour(): Promise<{stopped: boolean}> {
+  return postJson('/api/stop', {});
 }
 
 export function generateAiDrink(): Promise<Recipe> {

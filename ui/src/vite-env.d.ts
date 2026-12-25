@@ -1,7 +1,6 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  readonly VITE_ADMIN_PIN?: string;
   readonly VITE_API_BASE?: string;
 }
 

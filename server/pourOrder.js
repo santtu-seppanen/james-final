@@ -22,7 +22,7 @@ function pourOrder(ingredients) {
 }
 
 function sameBottle(bottleName, ingredientName) {
-  return String(bottleName).replace(' ', '').toUpperCase() === String(ingredientName).replace(' ', '').toUpperCase();
+  return String(bottleName).replace(/\s+/g, '').toUpperCase() === String(ingredientName).replace(/\s+/g, '').toUpperCase();
 }
 
 // Returns {steps: [{slot, pours, startSlot}], totalSlots}. A "slot" is one
@@ -45,4 +45,23 @@ function planPour(ingredients, bottles) {
   return {steps: steps, totalSlots: Math.max(cursor, 1)};
 }
 
-module.exports = {isSpirit: isSpirit, pourOrder: pourOrder, planPour: planPour};
+// Why this can't be poured with these bottles, or null. The words are looked
+// for in ui/src/pourError.ts.
+function pourProblem(ingredients, bottles) {
+  var poured = (ingredients || []).filter(function (ing) {
+    return !ing.manual;
+  });
+  if (poured.length === 0) return 'Nothing here for the machine to pour';
+  for (var i = 0; i < poured.length; i++) {
+    var ing = poured[i];
+    var bottle = (bottles || []).filter(function (b) {
+      return sameBottle(b.name, ing.name);
+    })[0];
+    if (!bottle) return 'Unknown bottle: ' + ing.name;
+    if (!(Number(ing.serving) > 0)) return ing.name + ': serving must be positive';
+    if (Number(ing.serving) > Number(bottle.capacity)) return ing.name + ': not enough left';
+  }
+  return null;
+}
+
+module.exports = {sameBottle: sameBottle, pourProblem: pourProblem, isSpirit: isSpirit, pourOrder: pourOrder, planPour: planPour};

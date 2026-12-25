@@ -1,6 +1,5 @@
 import {useState} from 'preact/hooks';
 import {Icon} from './Icon';
-import {PinPad} from './PinPad';
 
 // Backend unreachable (socket dropped and stayed down). Pouring already
 // in progress carries on on the Pi, so App only shows this outside the
@@ -26,20 +25,6 @@ export function OfflineScreen() {
   );
 }
 
-// Full-screen lock after an emergency stop (issue #9). Only reachable
-// once the backend emits servoState {estop: true}; clearing it will need
-// an endpoint too, so for now the PIN just dismisses the screen.
-export function LockedScreen({onClear}: {onClear: () => void}) {
-  return (
-    <div className="system-screen system-screen--locked" role="alert">
-      <Icon name="stop" size={96} className="system-screen__icon" />
-      <h1 className="system-screen__title">Emergency stop</h1>
-      <p className="system-screen__text">All bottles are closed. Enter the PIN to put James back in service.</p>
-      <PinPad title="" onAuthorised={onClear} />
-    </div>
-  );
-}
-
 // First load, before bottles/recipes have arrived.
 export function LoadingScreen() {
   return (
@@ -50,7 +35,7 @@ export function LoadingScreen() {
   );
 }
 
-// The glass carriage stopped mid-pour. The pour is over, whatever was planned.
+// The pour ended early: somebody pressed Stop, or the carriage failed.
 export function PourStoppedScreen({message, onHome}: {message: string; onHome: () => void}) {
   return (
     <div className="system-screen" role="alert">

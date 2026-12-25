@@ -147,7 +147,12 @@ function createDriver(options) {
     });
   }
 
-  return {send: send};
+  // Stops the motor at once, also in the middle of a move.
+  function stop() {
+    if (child) child.stdin.write('stop\n');
+  }
+
+  return {send: send, stop: stop};
 }
 
 function sleep(ms) {

@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'preact/hooks';
 import type {Bottle, PourResult, Recipe, ServoStateEvent} from './types';
-import {API_BASE, generateAiDrink, getVersion, pourByName, pourShots, saveRecipe} from './api';
+import {API_BASE, generateAiDrink, getVersion, pourByName, pourShots, saveRecipe, stopPour} from './api';
 import {DONE_SECONDS} from './config';
 import {humanPourError} from './pourError';
 import {shotBottleName} from './shots';
@@ -10,12 +10,12 @@ import {PouringScreen} from './components/PouringScreen';
 import {DoneScreen} from './components/DoneScreen';
 import {GlassPrompt} from './components/GlassPrompt';
 import {ShutdownPrompt} from './components/ShutdownPrompt';
-import {LoadingScreen, LockedScreen, OfflineScreen, PourStoppedScreen, ShuttingDownScreen} from './components/SystemStates';
+import {LoadingScreen, OfflineScreen, PourStoppedScreen, ShuttingDownScreen} from './components/SystemStates';
 
 // The whole guest flow: home (the ring + Pour) -> pouring (first asking for
 // the glass, then the countdown) -> done -> home. An AI drink gets a page
 // of its own between home and the menu ('ai').
-// locked/offline/loading are overlays decided below, so any screen can
+// offline/loading are overlays decided below, so any screen can
 // fall into them.
 type View = 'home' | 'ai' | 'pouring' | 'done';
 
@@ -35,7 +35,6 @@ export default function App() {
   const [servos, setServos] = useState<boolean[]>(new Array(6).fill(false));
   const [loaded, setLoaded] = useState(false);
   const [offline, setOffline] = useState(false);
-  const [locked, setLocked] = useState(false);
   const [stale, setStale] = useState(false);
   const [selectedDrink, setSelectedDrink] = useState<Recipe | null>(null);
   const [aiDrink, setAiDrink] = useState<Recipe | null>(null); // invented, not yet on the menu
@@ -44,7 +43,7 @@ export default function App() {
   const aiRequest = useRef(0);
   const [focusDrink, setFocusDrink] = useState<string | null>(null); // menu id the ring opens on
   const [shotMode, setShotMode] = useState(false);
-  const [pour, setPour] = useState<{result: PourResult; show: boolean} | null>(null);
+  const [pour, setPour] = useState<PourResult | null>(null);
   const [pourError, setPourError] = useState<string | null>(null);
   const [askShutdown, setAskShutdown] = useState(false);
   const [shuttingDown, setShuttingDown] = useState(false);
@@ -75,7 +74,6 @@ export default function App() {
         setLoaded(true);
       }
       if (data.pourError) setPourError(data.pourError);
-      if (typeof data.estop === 'boolean') setLocked(data.estop);
     };
 
     return () => {
@@ -153,7 +151,7 @@ export default function App() {
         ? await pourShots(shotBottle)
         : await pourByName(recipe.name || recipe.friendlyname);
       if (!result.success) return humanPourError(result.error);
-      setPour({result, show: false});
+      setPour(result);
       return null;
     } catch (e) {
       return humanPourError(e instanceof Error ? e.message : '');
@@ -162,10 +160,6 @@ export default function App() {
 
   if (shuttingDown) {
     return <ShuttingDownScreen />;
-  }
-
-  if (locked) {
-    return <LockedScreen onClear={() => setLocked(false)} />;
   }
 
   if (pourError && selectedDrink) {
@@ -190,8 +184,8 @@ export default function App() {
           recipe={selectedDrink}
           bottles={bottles}
           servos={servos}
-          result={pour ? pour.result : null}
-          show={false}
+          result={pour}
+          onStop={stopPour}
           onDone={() => setView('done')}
         />
         {!pour && <GlassPrompt shots={shotBottleName(selectedDrink) !== null} onConfirm={startPour} onCancel={goHome} />}

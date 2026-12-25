@@ -1,0 +1,58 @@
+name: James
+
+# Tests every change. When main passes, the page is built and everything the
+# Pi needs - ready to run, dependencies included - goes to the `live` branch,
+# which scripts/deploy.sh on the Pi follows. Nothing untested reaches it.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['cloud/public/**', 'cloud/src/**', 'cloud/test/**', 'cloud/migrations/**', '**.md']
+  pull_request:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: james-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22 # the same as on the Pi (scripts/setup-pi.sh)
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            ui/package-lock.json
+
+      - name: Test the server
+        working-directory: server
+        run: npm ci && npm test && python3 -m unittest actuator_test
+
+      - name: Check and build the page
+        working-directory: ui
+        run: npm ci && npm run lint && npm run build
+        env:
+          APP_VERSION: ${{ github.sha }}
+
+      - name: Check the scripts
+        run: for f in scripts/*.sh; do sh -n "$f"; done
+
+      - name: Publish to the live branch
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          (cd server && npm ci --omit=dev)
+          echo "$GITHUB_SHA" > server/VERSION
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git checkout --orphan live
+          git rm -rqf --cached ui cloud .github
+          git add -f ui/build server cloud/shared scripts README.md
+          git commit -qm "James $GITHUB_SHA"
+          git push -f origin live

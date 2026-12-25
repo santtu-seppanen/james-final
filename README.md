@@ -8,10 +8,10 @@
   just a web page in a Chromium kiosk).
 - `server/` — Node.js backend that runs on the Pi, drives the servos over
   GPIO (`server/servos.js`), and persists bottle/recipe config as JSON files.
-- `scripts/deploy.sh` — runs on the Pi via cron. Pulls this repo, and on a
-  change: installs the locked backend deps, rebuilds `ui/` into `ui/build` (served
-  by the drink server itself) and restarts the `james` service. The kiosk
-  page notices the new version and reloads itself from the home screen.
+- `scripts/deploy.sh` — runs on the Pi via cron. Follows the `live` branch,
+  where `.github/workflows/james.yml` puts every version of `main` that has
+  passed its tests, built and with its dependencies, and restarts James when
+  nobody is pouring. The Pi itself never builds or installs anything.
 - `scripts/setup-pi.sh` — turns a plain Raspberry Pi OS Lite (Trixie, 32-bit)
   into James and can be run again at any time: packages, Node 22, pins in
   `/boot/firmware/config.txt`, cron, and the `james` (drink server) and
@@ -28,27 +28,20 @@
 1. **UI (`ui/src/App.tsx`)** listens to `GET /api/events` (Server-Sent Events,
    `server/live.js`) for the bottles, the menu and pour progress, and sends
    its requests with plain `fetch` calls (`ui/src/api.ts`).
-2. Picking a drink (or generating one with AI, see below) shows
-   `PourScreen`; tapping "Serve it!" `POST`s to `/drinkme` on the backend —
-   either `{drink: name}` for a saved recipe or `{recipe: {...}}` for an
-   ad-hoc one that hasn't been saved yet.
-3. **Backend (`server/index.js`)**'s `/drinkme` handler calls `pourDrink()`,
-   which figures out how many servo-open cycles each ingredient needs
-   (`ingredient.serving / bottle.serving`), staggering them with
-   `setTimeout` so bottles don't pour simultaneously (`pourTimeoutMs = 8s`
-   per cycle).
-4. Each cycle calls `openServo()`, which turns the servo that tips a bottle
-   (`server/servos.js`), then closes it again after `openTime`.
-   `servos_config.json` maps bottle slot index → GPIO pin (see Wiring).
-5. While pouring, the backend sends `servos` events so
-   the UI can animate which bottle is currently active, and decrements
-   `bottle.capacity` in memory so the UI can warn when a bottle is running low.
-6. Bottle/recipe admin screens (PIN-gated in the UI — see security note
-   below) call `/getBottles`, `/setBottles`, `/getRecipes`, `/setRecipes`,
-   `/getAvailableBottles`, `/setAvailableBottles`, which read/write the
-   `*_config.json` files.
-7. `metrics.json` (drinks served, alcohol poured) is written on every pour
-   and reported to the cloud by `server/cloud-sync.js` — see below.
+2. Pour asks for the glass and `POST`s `{drink: id}` to `/drinkme` (shot mode:
+   `{bottle}` to `/shots`). The server refuses what the bottles can't give.
+3. **`server/pourOrder.js`** turns the recipe into doses, spirits first:
+   `ingredient.serving / bottle.serving` servo openings of 8 s each.
+4. **`server/pourer.js`** pours them one at a time, with or without the
+   carriage, through `server/servos.js`. Stop on the pouring screen
+   (`POST /api/stop`), a restart and a shutdown all close the open optic first.
+5. Every dose is taken off the bottle's level at once (`server/levels.js`) and
+   the kiosk is told which optic is open.
+6. When the pour ends, `server/stats.js` adds what really went into the glass to
+   `pours.jsonl`, which `server/cloud-sync.js` (the `james-sync` service)
+   reports to the cloud.
+7. State files are written through `server/store.js`: the power can go at any
+   moment.
 
 ### Wiring (Raspberry Pi 3 Model B)
 
@@ -139,14 +132,11 @@ never trusted blindly. After pouring, the UI prompts for a name and
 
 ### Live-state vs. code
 
-`bottles_config.json`, `recipes_config.json`, `available_bottles_config.json`
-and `metrics.json` are **runtime state**, not code — they change on every
-pour and every admin edit. `server/index.js` resolves them via
-`JAMES_DATA_DIR` (see `server/.env.example`): set on the Pi, they live
-outside this git checkout entirely, so `scripts/deploy.sh`'s `git reset
---hard` can never clobber live bottle levels or a recipe someone just
-saved. Unset (local dev), they sit next to `index.js` as committed, for a
-quick start.
+`bottles_config.json`, `recipes_config.json`, `available_bottles_config.json`,
+`metrics.json` and `pours.jsonl` are **runtime state**, not code. On the Pi
+they live in `JAMES_DATA_DIR` (see `server/.env.example`), outside the
+checkout, so a deploy can't touch them. Unset (local dev), they sit next to
+`index.js`, for a quick start.
 
 ### Runtime versions
 
@@ -154,13 +144,11 @@ Raspberry Pi OS Lite Trixie, 32-bit: the Pi 3 has 1 GB of memory. Node 22 from
 nodejs.org runs the server and builds the UI; it is the last version they
 build for 32-bit ARM, so don't bump past it without moving to the 64-bit OS.
 
-### Auto-deploy and knowing when to reload
+### Deploys
 
-`scripts/deploy.sh` on a 5-minute cron pulls this repo and redeploys on any
-change. Since a backend restart doesn't make an already-open kiosk tab
-reload itself, the UI polls `GET /api/version` (`App.tsx`) against
-its own build-time SHA (`__APP_VERSION__`, set by `scripts/build.sh`) and
-reloads from the home screen when they drift apart.
+A push to `main` is on the Pi in under ten minutes if its tests pass. The page
+compares `GET /api/version` with the SHA in its own build and reloads itself
+from the home screen when they differ. By hand: `sh scripts/deploy.sh`.
 
 ### System updates
 
@@ -171,9 +159,6 @@ reloads from the home screen when they drift apart.
 
 - The server is on the whole network without a login, so anything but reading
   is refused unless it comes from the Pi itself (`server/local-only.js`).
-- The admin PIN is checked **client-side only**, inside the bundle — it
-  deters casual taps on a kiosk touchscreen, it is not real auth. Read from
-  `VITE_ADMIN_PIN` (see `ui/.env.example`), not hardcoded.
 - `ANTHROPIC_API_KEY`, `JAMES_CLOUD_DEVICE_TOKEN`, etc. live in `server/.env`,
   never in git (see `server/.env.example`).
 
@@ -182,7 +167,7 @@ reloads from the home screen when they drift apart.
 ```
 config UI (cloud/public, admin token)
    --PUT /api/admin/config--> Worker + D1: config_versions (v1, v2, ..., ETag)
-Pi (server/cloud-sync.js, cron ~1/min, device token)
+Pi (server/cloud-sync.js, james-sync service, 1/min, device token)
    --GET /api/device/config (If-None-Match)--> 304 | new version
         validate with cloud/shared/config-validate.js, then write
         bottles/recipes/available_bottles/settings .json in JAMES_DATA_DIR

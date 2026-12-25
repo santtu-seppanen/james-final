@@ -1,703 +1,309 @@
-var path = require("path");
-// Load .env before anything below reads process.env (JAMES_DATA_DIR
-// especially - reading it too late silently falls back to ".", defeating
-// the whole point of keeping live state outside the git checkout).
+// The drink server: serves the kiosk page, pours drinks and saves what is
+// left. See README.md for how the parts fit together.
+const path = require('path');
+// Before anything below reads process.env.
 try {
-  process.loadEnvFile(path.join(__dirname, ".env"));
+  process.loadEnvFile(path.join(__dirname, '.env'));
 } catch (e) {
   // No .env (local dev): everything has a default.
 }
 
-const express = require("express");
-const app = express();
-var http = require("http").createServer(app);
-var live = require("./live").createLive();
-var fs = require("fs");
-var exec = require("child_process").exec;
-var aiModule = require("./ai");
-var shots = require("./shots");
-var levels = require("./levels");
-var pourOrderModule = require("./pourOrder");
-var actuatorModule = require("./actuator");
-var statusLeds = require("./status-leds");
-var gpio = require("./gpio");
-var localOnly = require("./local-only").localOnly;
-var servoDriver = require("./servos").createServos();
-// Live, mutable state (bottle levels, saved recipes, usage metrics) lives
-// outside the git-tracked directory when JAMES_DATA_DIR is set, so that
-// auto-deploy's `git pull` can never clobber it - only servos_config.json
-// (static GPIO pin mapping, never written at runtime) stays with the code.
-// Unset (local dev), everything just lives next to index.js as before.
-const DATA_DIR = process.env.JAMES_DATA_DIR || ".";
-const recipesConfig = path.join(DATA_DIR, "recipes_config.json");
-const pendingRecipes = path.join(DATA_DIR, "pending_recipes.json");
-const servos = require("./servos_config.json");
-const metricsPath = path.join(DATA_DIR, "metrics.json");
-const pourTimeoutMs = 8000;
-const bottlesConfig = path.join(DATA_DIR, "bottles_config.json");
-const availableBottlesConfig = path.join(DATA_DIR, "available_bottles_config.json");
-const { networkInterfaces } = require("os");
-const nets = networkInterfaces();
-var bottles = [];
-var recipes = {};
-// The glass carriage. With "enabled": false in actuator_config.json James
-// pours exactly as he did without one.
-const actuatorDataDir = process.env.JAMES_DATA_DIR ? path.resolve(DATA_DIR) : "";
+const {exec} = require('child_process');
+const express = require('express');
+const fs = require('fs');
+const actuatorModule = require('./actuator');
+const ai = require('./ai');
+const gpio = require('./gpio');
+const levels = require('./levels');
+const {localOnly} = require('./local-only');
+const {createPourer, Stopped, OPEN_MS} = require('./pourer');
+const pourOrder = require('./pourOrder');
+const servoPins = Object.values(require('./servos_config.json'));
+const servos = require('./servos').createServos();
+const shots = require('./shots');
+const {createStats} = require('./stats');
+const statusLeds = require('./status-leds');
+const store = require('./store');
+const live = require('./live').createLive();
+
+// Bottle levels, recipes and statistics live outside the checkout when
+// JAMES_DATA_DIR is set, so a deploy can't touch them.
+const DATA_DIR = process.env.JAMES_DATA_DIR ? path.resolve(process.env.JAMES_DATA_DIR) : __dirname;
+const inData = (name) => path.join(DATA_DIR, name);
+const BOTTLES = inData('bottles_config.json');
+const RECIPES = inData('recipes_config.json');
+const PENDING = inData('pending_recipes.json');
+
+// A new data directory starts from the lists in the repo.
+if (DATA_DIR !== __dirname) {
+  fs.mkdirSync(DATA_DIR, {recursive: true});
+  ['bottles_config.json', 'recipes_config.json', 'available_bottles_config.json'].forEach((name) => {
+    if (!fs.existsSync(inData(name))) fs.copyFileSync(path.join(__dirname, name), inData(name));
+  });
+}
+
+// ---- Bottles and drinks ----
+
+let bottles = [];
+let recipes = {};
+
+// Read again whenever cloud-sync.js or a dose has changed them. A file that
+// can't be read leaves the last good one in use.
+function load() {
+  const b = store.readJson(BOTTLES, null);
+  const r = store.readJson(RECIPES, null);
+  if (Array.isArray(b)) bottles = b;
+  if (r && typeof r === 'object') recipes = r;
+}
+
+// What the kiosk shows: the drinks whose bottles are all loaded. (It hides
+// the ones that have run dry by itself, from the levels.)
+function menu() {
+  const loaded = (ing) => ing.manual || bottles.some((b) => pourOrder.sameBottle(b.name, ing.name));
+  const drinks = Object.entries(recipes)
+    .filter(([, recipe]) => recipe.ingredients.every(loaded))
+    .map(([id, {friendlyname, ingredients, imageUrl, garnish, color}]) => ({name: id, friendlyname, ingredients, imageUrl, garnish, color}));
+  return {drinks, bottles};
+}
+
+function reload() {
+  load();
+  live.emit(menu());
+}
+load();
+fs.watchFile(BOTTLES, reload);
+fs.watchFile(RECIPES, reload);
+
+// ---- Pouring ----
+
+// Odd slots are mounted the other way round. Pulse lengths in microseconds.
+const PULSES = [
+  {open: 2000, hold: 1800, close: 1300},
+  {open: 800, hold: 1000, close: 1500},
+];
+const turn = (what) => (slot) => servos.move(servoPins[slot], PULSES[slot % 2][what]);
+
+const actuatorDataDir = process.env.JAMES_DATA_DIR ? DATA_DIR : '';
 const actuator = actuatorModule.loadConfig(actuatorDataDir);
-const actuatorDriver = actuatorModule.createDriver({ dataDir: actuatorDataDir });
-let actuatorParked = false; // true once a trip has ended at home
-let actuatorBusy = false;
+const stats = createStats(DATA_DIR);
+let poured = []; // [{name, ml}] in the pour going on
 let lastPourError = null; // cleared by the next pour that works
-let pouringUntil = 0;
-// ****** Metrics variables ******
-// Kept locally in metrics.json (read by the separate cloud sync process, which reports to the
-// cloud Worker on its own schedule, so no live inbound connection is needed).
 
-// First run against a fresh DATA_DIR (e.g. right after migrating to it):
-// seed bottles/recipes/available-bottles from the committed snapshot next
-// to this file, so there's something valid to read/write instead of
-// crashing. metrics.json has no committed seed (it's runtime-generated,
-// deliberately not in git) - give it an empty-but-valid default instead.
-const resolvedDataDir = path.resolve(DATA_DIR);
-if (resolvedDataDir !== path.resolve(".")) {
-  fs.mkdirSync(resolvedDataDir, { recursive: true });
-
-  [
-    [bottlesConfig, "./bottles_config.json"],
-    [recipesConfig, "./recipes_config.json"],
-    [availableBottlesConfig, "./available_bottles_config.json"],
-  ].forEach(([liveePath, seedPath]) => {
-    if (!fs.existsSync(liveePath)) {
-      console.log("Seeding " + liveePath + " from " + seedPath);
-      fs.copyFileSync(seedPath, liveePath);
-    }
-  });
-
-  if (!fs.existsSync(metricsPath)) {
-    console.log("Creating default " + metricsPath);
-    fs.writeFileSync(
-      metricsPath,
-      JSON.stringify({
-        containers: [
-          {title: "James Bottles", controls: []},
-          {
-            title: "James Drinks",
-            controls: [
-              {
-                id: 1,
-                title: "James Usage Summary",
-                splitTitle: "Drinks",
-                isActive: true,
-                type: "pie",
-                mainMetric: 0,
-                mainMetricUnit: "%",
-                summaries: [{title: "James Usage Summary", items: []}],
-                metrics: [],
-              },
-            ],
-          },
-        ],
-        origin: "server",
-      }),
-    );
-  }
-}
-
-const gauges = [];
-let metricsData = JSON.parse(fs.readFileSync(metricsPath));
-let drinksServed = 0;
-let alcoholServed = 0;
-let drinksSplits = [];
-
-// middleware
-app.use(localOnly);
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-// The kiosk UI (ui/build, built by scripts/deploy.sh) is served from here, so
-// there is no separate web server on the Pi.
-// File names under assets/ change with their content, so they never go stale.
-app.use(
-  express.static(path.join(__dirname, "..", "ui", "build"), {
-    setHeaders: (res, file) => {
-      if (file.includes(path.sep + "assets" + path.sep)) {
-        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-      }
-    },
-  }),
-);
-app.get("/api/events", live.connect(() => ({ drinks: getDrinks(true), bottles: bottles })));
-
-// scripts/deploy.sh writes VERSION (the deployed commit SHA) right after a
-// successful pull+build. The UI polls this and prompts a reload when it
-// changes, since a backend restart won't otherwise be visible to an
-// already-open kiosk page.
-app.get("/api/version", (req, res) => {
-  let version = "unknown";
-  try {
-    version = fs.readFileSync(path.join(__dirname, "VERSION"), "utf8").trim();
-  } catch (e) {
-    // No VERSION file (e.g. local dev, not deployed via the script) - fine.
-  }
-  res.json({ version, pouring: isPouring() });
+const pourer = createPourer({
+  slotCount: servoPins.length,
+  openServo: turn('open'),
+  holdServo: turn('hold'),
+  closeServo: turn('close'),
+  carriage: actuator.enabled ? {config: actuator, driver: actuatorModule.createDriver({dataDir: actuatorDataDir})} : null,
+  // Without the carriage nothing moves the shot glasses, unless JAMES_BELT_CMD
+  // in .env is a shell command that does; JAMES_BELT_MS is how long it takes.
+  advanceBelt: () => process.env.JAMES_BELT_CMD && exec(process.env.JAMES_BELT_CMD),
+  beltMs: Number(process.env.JAMES_BELT_MS) || 3000,
+  onDose: (stop, dose) => {
+    console.log(`Pouring ${dose.ml} ml of ${stop.bottle} from slot ${stop.slot}`);
+    bottles = levels.takeDose(BOTTLES, stop.slot, stop.bottle, dose.ml, bottles);
+    poured.push({name: stop.bottle, ml: dose.ml});
+  },
+  onChange: (open) => live.emit({servos: open, bottles}),
 });
 
-app.get("/getBottles", (req, res) => {
-  console.log("Getting bottles");
-  fs.readFile(bottlesConfig, "utf8", function (err, data) {
-    res.json(data);
-  });
-});
-
-app.get("/getAvailableBottles", (req, res) => {
-  console.log("Getting all bottles.");
-  fs.readFile(availableBottlesConfig, "utf8", function (err, data) {
-    res.json(data);
-  });
-});
-
-app.get("/getIp", (req, res) => {
-  let results = {};
-  for (const name of Object.keys(nets)) {
-    for (const net of nets[name]) {
-      if (net.family === "IPv4" && !net.internal) {
-        results["ip"] = [];
-        results["ip"].push(net.address);
-      }
-    }
-  }
-
-  res.json(results);
-});
-
-app.post("/setBottles", (req, res) => {
-  console.log("Setting bottles");
-  let newBottles = JSON.stringify(req.body);
-  fs.writeFileSync(bottlesConfig, newBottles);
-
-  // set values to metrics object
-  gauges.splice(0, gauges.length);
-  bottles.map((bottle, i) => {
-    let gaugeConfig = {
-      id: i,
-      title: bottle.name,
-      isActive: true,
-      type: "gauge",
-      mainMetric: 100,
-      mainMetricUnit: "%",
-      metrics: [],
-    };
-    gauges.push(gaugeConfig);
-  });
-
-  metricsData.containers[0].controls = gauges;
-  fs.writeFileSync(metricsPath, JSON.stringify(metricsData));
-
-  res.json(newBottles);
-});
-
-app.post("/setAvailableBottles", (req, res) => {
-  console.log("Setting all bottles");
-  let newBottles = JSON.stringify(req.body);
-  fs.writeFileSync(availableBottlesConfig, newBottles);
-  res.json(newBottles);
-});
-
-app.get("/getRecipes", (req, res) => {
-  console.log("Getting recipes");
-  fs.readFile(recipesConfig, "utf8", function (err, recipes) {
-    let allDrinks = getDrinks(false);
-    res.json(JSON.stringify(allDrinks));
-  });
-});
-
-app.post("/setRecipes", (req, res) => {
-  console.log("Setting recipes");
-  let newRecipes = JSON.stringify(formatRecipes(req.body));
-  fs.writeFileSync(recipesConfig, newRecipes);
-  res.json(JSON.stringify(req.body));
-});
-
-app.post("/drinkme", (req, res) => {
-  console.log(req.body);
-
-  let recipe;
-  if (req.body.recipe) {
-    // Ad-hoc recipe (e.g. an AI-generated one the user hasn't saved yet) -
-    // validate it server-side rather than trusting the client blindly.
-    const bottlesByName = {};
-    bottles.forEach((b) => {
-      bottlesByName[String(b.name).toUpperCase()] = b;
-    });
-    const validationError = aiModule.validateRecipe(req.body.recipe, bottlesByName);
-    if (validationError) {
-      return res.status(400).json(JSON.stringify({ success: false, error: validationError }));
-    }
-    recipe = req.body.recipe;
-  } else {
-    const recipes = JSON.parse(fs.readFileSync(recipesConfig));
-    recipe = recipes[req.body.drink];
-  }
-
-  const problem = pourProblem();
-  if (problem) return res.json(JSON.stringify({ success: false, pourTime: 0, error: problem }));
-
-  const totalPourTime = pourDrink(recipe);
-  if (totalPourTime == 0) {
-    res.json(JSON.stringify({ success: false, pourTime: totalPourTime }));
-  } else {
-    res.json(JSON.stringify({ success: true, pourTime: totalPourTime }));
-  }
-});
-
-// Shot mode: five shot glasses on the belt, filled one at a time from one
-// bottle. Body: {bottle: "vodka"}.
-app.post("/shots", (req, res) => {
-  const wanted = String(req.body.bottle || "").toUpperCase();
-  const choice = shots
-    .shotBottles(bottles, 1)
-    .filter((c) => String(c.bottle.name).toUpperCase() === wanted)[0];
-  if (!choice) {
-    return res.status(400).json(JSON.stringify({ success: false, error: "Unknown bottle" }));
-  }
-  if (!shots.shotBottles(bottles, shots.SHOT_COUNT).some((c) => c.slot === choice.slot)) {
-    return res.status(400).json(JSON.stringify({ success: false, error: "Not enough left in " + choice.bottle.name }));
-  }
-  const problem = pourProblem();
-  if (problem) return res.json(JSON.stringify({ success: false, pourTime: 0, error: problem }));
-  if (actuator.enabled && !actuatorModule.shotPositions(actuator, choice.slot, shots.SHOT_COUNT)) {
-    return res.json(JSON.stringify({ success: false, pourTime: 0, error: "Shot mode isn't set up for this bottle" }));
-  }
-  res.json(JSON.stringify({ success: true, pourTime: pourShots(choice.slot) }));
-});
-
-// The power button on the kiosk.
-app.post("/api/shutdown", (req, res) => {
-  if (isPouring()) {
-    return res.status(409).json({ error: "James is still pouring" });
-  }
-  console.log("Shutting down");
-  exec("sudo -n systemctl poweroff", (err) => {
-    if (err) {
-      console.log("Could not shut down: " + err);
-      return res.status(500).json({ error: "Could not shut down" });
-    }
-    res.json({ success: true });
-  });
-});
-
-app.post("/api/generate-drink", (req, res) => {
-  let existingNames = [];
-  try {
-    existingNames = Object.values(JSON.parse(fs.readFileSync(recipesConfig))).map(
-      (r) => r.friendlyname
-    );
-  } catch (e) {
-    // Fine - the prompt just won't list the menu.
-  }
-
-  aiModule
-    .generateDrink(bottles, existingNames)
-    .then((recipe) => {
-      res.json(recipe);
-    })
-    .catch((err) => {
-      console.log("AI generate-drink failed:", err.message);
-      res.status(502).json({ error: err.message });
-    });
-});
-
-app.post("/api/save-recipe", (req, res) => {
-  const { name, recipe } = req.body;
-  if (!name || !recipe || !Array.isArray(recipe.ingredients)) {
-    return res.status(400).json({ error: "name and recipe.ingredients are required" });
-  }
-
-  const recipes = JSON.parse(fs.readFileSync(recipesConfig));
-  const id = String(Date.now());
-  recipes[id] = {
-    friendlyname: name,
-    ingredients: recipe.ingredients,
-    imageUrl: recipe.imageUrl || "humppaleka",
-    garnish: recipe.garnish,
-    color: recipe.color,
-  };
-  fs.writeFileSync(recipesConfig, JSON.stringify(recipes));
-
-  // The cloud's drink list is the truth and overwrites ours when it changes:
-  // queue this drink for the sync process to send up first.
-  try {
-    let pending = {};
-    try {
-      pending = JSON.parse(fs.readFileSync(pendingRecipes));
-    } catch (e) {
-      // no queue yet
-    }
-    pending[id] = recipes[id];
-    fs.writeFileSync(pendingRecipes, JSON.stringify(pending));
-  } catch (e) {
-    console.log("Could not queue the drink for the cloud: " + e);
-  }
-
-  res.json({ id, friendlyname: name });
-});
-
-function isPouring() {
-  return actuatorBusy || Date.now() < pouringUntil;
-}
-
-// Why a new pour can't start right now, or null.
-function pourProblem() {
-  if (isPouring()) return "James is still pouring";
-  if (!actuator.enabled) return null;
-  const problem = actuatorModule.configProblem(actuator, Object.keys(servos).length);
-  if (!problem) return null;
-  console.log("actuator_config.json: " + problem);
-  return "The glass carriage isn't set up yet";
-}
-
-// Pours by carrying the glass to each optic. Returns the estimated time.
-function pourWithActuator(stops) {
-  const total = actuatorModule.estimateMs(actuator, stops, pourTimeoutMs, actuatorParked);
-  const servoState = servos_off();
-  const names = bottles.map((b) => b.name); // as planned: the cloud may swap one mid-pour
-  actuatorBusy = true;
-  actuatorParked = false;
-  toggleLed(1);
-
-  const dose = (stop, openMs) =>
-    new Promise((resolve) => {
-      bottles = levels.takeDose(bottlesConfig, stop.slot, names[stop.slot], bottles);
-      openServo(stop.slot, openMs);
-      servoState[stop.slot] = true;
-      live.emit({ servos: servoState });
-      setTimeout(() => {
-        servoState[stop.slot] = false;
-        live.emit({ servos: servoState, bottles: bottles });
-        sendBottlesUpdateDashboard();
-        resolve();
-      }, pourTimeoutMs);
-    });
-
-  const finish = () => {
-    actuatorBusy = false;
-    toggleLed(0);
-  };
-  actuatorModule
-    .runTrip({ config: actuator, driver: actuatorDriver, stops: stops, dose: dose })
-    .then(() => {
-      actuatorParked = true;
-      lastPourError = null;
-      finish();
-    })
-    .catch((err) => {
-      console.log("Pour stopped: " + err.message);
-      lastPourError = err.message;
-      finish();
-      live.emit({ servos: servos_off(), pourError: err.message });
-    });
-  return total;
-}
-
-function pourDrink(recipe) {
-  var servoState = [false, false, false, false, false, false, false, false];
-  let totalPourCount = 1;
-  if (recipe) {
-    console.log(recipe);
-    drinksServed++;
-    let drinkSplit = {
-      title: recipe.friendlyname,
-      value: 1,
-      unit: "unit(s)",
-    };
-    let foundSplit = false;
-    drinksSplits.map((split) => {
-      if (split && split.title === recipe.friendlyname) {
-        split.value++;
-        foundSplit = true;
-      }
-    });
-    if (!foundSplit) {
-      drinksSplits.push(drinkSplit);
-    }
-    // One ingredient at a time, spirits first and the juices on top. Fizzy
-    // mixers are poured by hand, even if a bottle of it is loaded.
-    const plan = pourOrderModule.planPour(recipe.ingredients, bottles);
-    totalPourCount = plan.totalSlots;
-    if (actuator.enabled && plan.steps.length > 0) {
-      plan.steps.forEach((step) => {
-        alcoholServed += step.pours * bottles[step.slot].serving;
-      });
-      return pourWithActuator(
-        plan.steps.map((step) => ({
-          slot: step.slot,
-          positionMm: actuator.slotPositionsMm[step.slot],
-          doses: actuatorDoses(step.pours),
-        })),
-      );
-    }
-    toggleLed(1);
-    plan.steps.forEach((step) => {
-      const bottle = bottles[step.slot];
-      const i = step.slot;
-      alcoholServed += step.pours * bottle.serving;
-      console.log("Pouring " + bottle.name + " " + step.pours + " times.");
-
-      for (let j = 0; j < step.pours; ++j) {
-        const totalPourTimeout = (step.startSlot + j) * pourTimeoutMs;
-        const leftOver = step.pours - j;
-        const openTimeout = leftOver < 1 ? leftOver * 4000 : 4000;
-        setTimeout(() => {
-          bottles = levels.takeDose(bottlesConfig, i, bottle.name, bottles);
-          openServo(i, openTimeout);
-          servoState[i] = true;
-          live.emit({ servos: servoState });
-        }, totalPourTimeout);
-
-        setTimeout(() => {
-          servoState[i] = false;
-          live.emit({ servos: servoState, bottles: bottles });
-          sendBottlesUpdateDashboard();
-        }, totalPourTimeout + pourTimeoutMs);
-      }
-    });
-    console.log(servoState);
-    const totalPourTime = totalPourCount * pourTimeoutMs;
-    pouringUntil = Date.now() + totalPourTime;
-
-    setTimeout(() => {
-      toggleLed(0);
-    }, totalPourTime);
-
-    return totalPourTime;
-  } else {
-    return 0;
-  }
-}
-
-// How long to hold the optic open for each dose; a part dose is held shorter.
-function actuatorDoses(pours) {
+// Doses of one serving; a part of one is held open for a shorter time.
+function dosesFor(pours, servingMl) {
   const doses = [];
-  for (let left = pours; left > 0; left--) doses.push(left < 1 ? left * 4000 : 4000);
+  for (let left = pours; left > 0; left--) {
+    const share = Math.min(left, 1);
+    doses.push({openMs: share * OPEN_MS, ml: share * servingMl});
+  }
   return doses;
 }
 
-// Without the actuator: moving the belt one glass along isn't wired to any hardware yet. Set
-// JAMES_BELT_CMD in .env to a shell command that does it; JAMES_BELT_MS is
-// how long that move takes (default 3000).
-const beltMs = Number(process.env.JAMES_BELT_MS) || 3000;
-function advanceBelt() {
-  console.log("belt: advance one glass");
-  if (process.env.JAMES_BELT_CMD) exec(process.env.JAMES_BELT_CMD);
+// Starts pouring and answers the kiosk, which counts down pourTime by itself.
+function start(res, drink, plan) {
+  const pourTime = pourer.estimateMs(plan);
+  console.log(`${drink.name}: ${Math.round(pourTime / 1000)} s`);
+  poured = [];
+  light(1);
+  pourer
+    .pour(plan)
+    .then(() => (lastPourError = null))
+    .catch((err) => {
+      console.log('Pour stopped: ' + err.message);
+      if (!(err instanceof Stopped)) lastPourError = err.message;
+      live.emit({pourError: err.message});
+    })
+    .finally(() => {
+      light(0);
+      stats.add(drink, poured);
+    });
+  res.json({success: true, pourTime});
 }
 
-function pourShots(slot) {
-  if (actuator.enabled) {
-    return pourWithActuator(
-      actuatorModule
-        .shotPositions(actuator, slot, shots.SHOT_COUNT)
-        .map((positionMm) => ({ slot: slot, positionMm: positionMm, doses: [4000] })),
-    );
-  }
-  const bottleName = bottles[slot].name;
-  const plan = shots.planShots({ slotMs: pourTimeoutMs, beltMs: beltMs });
-  var servoState = servos_off();
-  toggleLed(1);
-  plan.fills.forEach((at) => {
-    setTimeout(() => {
-      bottles = levels.takeDose(bottlesConfig, slot, bottleName, bottles);
-      openServo(slot, 4000);
-      servoState[slot] = true;
-      live.emit({ servos: servoState });
-    }, at);
-    setTimeout(() => {
-      servoState[slot] = false;
-      live.emit({ servos: servoState, bottles: bottles });
-    }, at + pourTimeoutMs);
-  });
-  plan.belts.forEach((at) => setTimeout(advanceBelt, at));
-  setTimeout(() => toggleLed(0), plan.totalMs);
-  pouringUntil = Date.now() + plan.totalMs;
-  return plan.totalMs;
+function refuse(res, error) {
+  console.log('Refused: ' + error);
+  res.status(409).json({success: false, pourTime: 0, error});
 }
 
-function servos_off() {
-  return Object.keys(servos).map(() => false);
+// Why nothing can be poured right now, or null.
+function machineProblem() {
+  if (pourer.busy()) return 'James is still pouring';
+  const problem = actuator.enabled && actuatorModule.configProblem(actuator, servoPins.length);
+  if (!problem) return null;
+  console.log('actuator_config.json: ' + problem);
+  return "The glass carriage isn't set up yet";
 }
 
-function sendBottlesUpdateDashboard() {
-  console.log("sendBottlesUpdateDashboard");
-  // set values to metrics object
-  gauges.splice(0, gauges.length);
-  bottles.map((bottle, i) => {
-    let gaugeConfig = {
-      id: i,
-      title: bottle.name,
-      isActive: true,
-      type: "gauge",
-      mainMetric: Math.round((bottle.capacity * 100) / bottle.originalCapacity),
-      mainMetricUnit: "ml",
-      metrics: [],
-    };
-    gauges.push(gaugeConfig);
-  });
+// ---- Requests ----
 
-  metricsData.containers[0].controls = gauges;
-
-  let summary = [
-    {
-      title: "James Usage Summary",
-      items: [
-        {
-          title: "Drinks served:",
-          value: drinksServed,
-        },
-        { title: "Alcohol poured (ml):", value: alcoholServed },
-      ],
+const app = express();
+app.use(localOnly);
+app.use(express.json());
+app.use(
+  express.static(path.join(__dirname, '..', 'ui', 'build'), {
+    setHeaders: (res, file) => {
+      // Names under assets/ change with the content, so they never go stale.
+      if (file.includes(path.sep + 'assets' + path.sep)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     },
-  ];
-  metricsData.containers[1].controls[0].summaries = summary;
-  metricsData.containers[1].controls[0].metrics = drinksSplits;
-
-  // metrics.json is the only thing written here; the cloud sync process reads it.
-  fs.writeFileSync(metricsPath, JSON.stringify(metricsData));
-}
-
-resetServos();
-
-// What the green and red LEDs show.
-function machineStatus() {
-  let fault = lastPourError;
-  if (!fault) fault = servoDriver.problem(Object.values(servos));
-  if (!fault && actuator.enabled) {
-    const problem = actuatorModule.configProblem(actuator, Object.keys(servos).length);
-    if (problem) fault = "actuator_config.json: " + problem;
-  }
-  return { pouring: isPouring(), fault: fault };
-}
-const leds = statusLeds.start(machineStatus);
-["SIGTERM", "SIGINT"].forEach((signal) =>
-  process.on(signal, () => {
-    leds.stop();
-    servoDriver.releaseAll();
-    process.exit(0);
   }),
 );
 
-fs.watchFile(bottlesConfig, sendMenu);
-fs.watchFile(recipesConfig, sendMenu);
+app.get('/api/events', live.connect(menu));
 
-process.on("uncaughtException", function (err) {
-  console.log("WARNING: " + err);
+// The commit this is, written by the build. The page reloads itself when it
+// differs from its own; deploy.sh waits while pouring is true.
+app.get('/api/version', (req, res) => {
+  let version = 'unknown';
+  try {
+    version = fs.readFileSync(path.join(__dirname, 'VERSION'), 'utf8').trim();
+  } catch (e) {
+    // local dev
+  }
+  res.json({version, pouring: pourer.busy()});
 });
 
-getDrinks(true); // loads the bottles
-
-http.listen(8000, () => {
-  console.log("listening on *:8000");
+// {drink: id}
+app.post('/drinkme', (req, res) => {
+  const id = req.body && req.body.drink;
+  const recipe = Object.hasOwn(recipes, id) ? recipes[id] : null;
+  if (!recipe) return refuse(res, 'That drink is no longer on the menu');
+  const problem = machineProblem() || pourOrder.pourProblem(recipe.ingredients, bottles);
+  if (problem) return refuse(res, problem);
+  const stops = pourOrder.planPour(recipe.ingredients, bottles).steps.map(({slot, pours}) => ({
+    slot,
+    bottle: bottles[slot].name,
+    positionMm: actuator.slotPositionsMm[slot],
+    doses: dosesFor(pours, Number(bottles[slot].serving)),
+  }));
+  start(res, {id, name: recipe.friendlyname}, {stops});
 });
 
-function resetServos() {
-  toggleLed(0);
-  // One at a time, so they don't all draw current at once.
-  Object.keys(servos).forEach((slot, i) => {
-    setTimeout(() => servoDriver.move(servos[slot], 1400), 1000 * i);
+// Shot mode, {bottle: "vodka"}: five shot glasses, one dose in each.
+app.post('/shots', (req, res) => {
+  const wanted = String((req.body && req.body.bottle) || '');
+  const find = (count) => shots.shotBottles(bottles, count).find((c) => pourOrder.sameBottle(c.bottle.name, wanted));
+  if (!find(1)) return refuse(res, 'Unknown bottle: ' + wanted);
+  const choice = find(shots.SHOT_COUNT);
+  if (!choice) return refuse(res, wanted + ': not enough left');
+  const problem = machineProblem();
+  if (problem) return refuse(res, problem);
+  const {slot, bottle} = choice;
+  const positions = actuator.enabled
+    ? actuatorModule.shotPositions(actuator, slot, shots.SHOT_COUNT)
+    : new Array(shots.SHOT_COUNT).fill(null);
+  if (!positions) return refuse(res, "Shot mode isn't set up for this bottle");
+  const doses = dosesFor(1, Number(bottle.serving));
+  start(res, {name: `${shots.SHOT_COUNT} × ${bottle.name}`}, {
+    belt: true,
+    stops: positions.map((positionMm) => ({slot, bottle: bottle.name, positionMm, doses})),
   });
-}
+});
 
-function toggleLed(ioValue) {
-  // The light on the glass. A pin just taken into use needs a moment.
+app.post('/api/stop', (req, res) => res.json({stopped: pourer.stop()}));
+
+app.post('/api/shutdown', (req, res) => {
+  if (pourer.busy()) return res.status(409).json({error: 'James is still pouring'});
+  console.log('Shutting down');
+  exec('sudo -n systemctl poweroff', (err) => {
+    if (!err) return res.json({success: true});
+    console.log('Could not shut down: ' + err);
+    res.status(500).json({error: 'Could not shut down'});
+  });
+});
+
+app.post('/api/generate-drink', (req, res) => {
+  ai.generateDrink(bottles, Object.values(recipes).map((r) => r.friendlyname))
+    .then((recipe) => res.json(recipe))
+    .catch((err) => {
+      console.log('AI drink failed: ' + err.message);
+      res.status(502).json({error: err.message});
+    });
+});
+
+app.post('/api/save-recipe', (req, res) => {
+  const {name, recipe} = req.body || {};
+  if (!name || !recipe || !Array.isArray(recipe.ingredients)) {
+    return res.status(400).json({error: 'name and recipe.ingredients are required'});
+  }
+  const id = String(Date.now());
+  const drink = {
+    friendlyname: name,
+    ingredients: recipe.ingredients,
+    imageUrl: recipe.imageUrl || 'drink',
+    garnish: recipe.garnish,
+    color: recipe.color,
+  };
+  // The cloud's list overwrites ours when it changes: queue this drink first,
+  // so that cloud-sync.js sends it up and keeps it until then.
+  store.writeJson(PENDING, {...store.readJson(PENDING, {}), [id]: drink});
+  store.writeJson(RECIPES, {...store.readJson(RECIPES, recipes), [id]: drink});
+  reload();
+  res.json({id, friendlyname: name});
+});
+
+// ---- The machine ----
+
+// The light on the glass. A pin just taken into use needs a moment.
+function light(on, isRetry) {
   try {
-    gpio.write(0, ioValue);
+    gpio.write(0, on);
   } catch (e) {
-    setTimeout(() => {
-      try {
-        gpio.write(0, ioValue);
-      } catch (e2) {
-        // not a Pi
-      }
-    }, 300);
+    if (!isRetry) setTimeout(() => light(on, true), 300);
   }
 }
+light(0);
 
-function formatRecipes(recipes) {
-  let formattedRecipes = {};
+// All closed to begin with, one at a time so they don't all draw current at once.
+servoPins.forEach((pin, i) => {
+  setTimeout(() => pourer.busy() || servos.move(pin, 1400), 1000 * i);
+});
 
-  recipes.forEach((recipe) => {
-    // garnish and color are optional extras set from the kiosk's admin
-    // Recipes tab (what to add by hand after pouring, and an override for
-    // the colour the pouring screen / lights use). JSON.stringify drops
-    // them again when undefined, so old recipes stay byte-identical.
-    formattedRecipes[recipe.name] = {
-      friendlyname: recipe.friendlyname,
-      ingredients: recipe.ingredients,
-      imageUrl: recipe.imageUrl,
-      garnish: recipe.garnish,
-      color: recipe.color,
-    };
-  });
+// What the green and red LEDs show.
+const leds = statusLeds.start(() => ({
+  pouring: pourer.busy(),
+  fault:
+    lastPourError ||
+    servos.problem(servoPins) ||
+    (actuator.enabled && actuatorModule.configProblem(actuator, servoPins.length)) ||
+    null,
+}));
 
-  return formattedRecipes;
-}
+// A restart or a shutdown in the middle of a pour: close the optic first and
+// give the servo time to turn.
+['SIGTERM', 'SIGINT'].forEach((signal) =>
+  process.on(signal, () => {
+    const wasPouring = pourer.stop('James was switched off');
+    setTimeout(
+      () => {
+        leds.stop();
+        light(0);
+        servos.releaseAll();
+        process.exit(0);
+      },
+      wasPouring ? 1000 : 0,
+    );
+  }),
+);
 
-function openServo(servoNumber, openTime) {
-  const pin = servos[servoNumber];
-  console.log("opening " + servoNumber + " at GPIO " + pin);
-  // Odd slots are mounted the other way round. Pulse lengths in microseconds:
-  // push, ease off half way through, close.
-  const [push, hold, close] = servoNumber % 2 ? [800, 1000, 1500] : [2000, 1800, 1300];
-  servoDriver.move(pin, push);
-  setTimeout(() => servoDriver.move(pin, hold), openTime / 2);
-  setTimeout(() => servoDriver.move(pin, close), openTime);
-}
+process.on('uncaughtException', (err) => console.log('WARNING: ' + ((err && err.stack) || err)));
 
-function checkBottleName(bottleName, ingredientName) {
-  return (
-    bottleName.replace(" ", "").toUpperCase() ===
-    ingredientName.replace(" ", "").toUpperCase()
-  );
-}
-
-// Tells the kiosk what can be poured now.
-function sendMenu() {
-  live.emit({ drinks: getDrinks(true), bottles: bottles });
-}
-
-function getDrinks(filterBottles) {
-  let drinks = [];
-
-  try {
-    bottles = JSON.parse(fs.readFileSync(bottlesConfig));
-    recipes = JSON.parse(fs.readFileSync(recipesConfig));
-
-    for (const [key, value] of Object.entries(recipes)) {
-      let bottlesPresent = true;
-      value.ingredients.forEach((ingredient) => {
-        if (
-          filterBottles &&
-          !!bottles.find(
-            (bottle) =>
-              checkBottleName(bottle.name, ingredient.name) || ingredient.manual
-          ) === false
-        ) {
-          bottlesPresent = false;
-        }
-      });
-
-      if (bottlesPresent) {
-        drinks.push({
-          name: key,
-          friendlyname: value.friendlyname,
-          ingredients: value.ingredients,
-          imageUrl: value.imageUrl,
-          garnish: value.garnish,
-          color: value.color,
-        });
-      }
-    }
-  } catch (e) {
-    console.log(e);
-    console.log("Malformed " + bottlesConfig);
-  }
-
-  return drinks;
-}
+const PORT = Number(process.env.PORT) || 8000;
+app.listen(PORT, () => console.log('listening on *:' + PORT));

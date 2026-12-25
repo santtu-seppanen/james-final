@@ -597,21 +597,6 @@ img {
   background: radial-gradient(ellipse at 50% 40%, var(--drink-soft), transparent 65%), var(--bg);
 }
 
-.pouring--beat .pouring__bg {
-  animation: beat var(--beat, 500ms) ease-out infinite;
-}
-
-@keyframes beat {
-  0% {
-    transform: scale(1.04);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 0.8;
-  }
-}
-
 .pouring__header {
   display: flex;
   align-items: center;
@@ -638,14 +623,6 @@ img {
   font-weight: 800;
 }
 
-.pouring__track {
-  margin-left: auto;
-  display: inline-flex;
-  gap: 8px;
-  align-items: center;
-  color: var(--text-2);
-}
-
 .pouring__center {
   display: flex;
   flex-direction: column;
@@ -661,10 +638,6 @@ img {
   font-variant-numeric: tabular-nums;
   color: var(--drink);
   text-shadow: 0 0 40px var(--drink-soft);
-}
-
-.pouring--beat .pouring__count {
-  animation: beat var(--beat, 500ms) ease-out infinite;
 }
 
 .pouring__status {
@@ -824,16 +797,8 @@ img {
   text-align: center;
 }
 
-.system-screen--locked {
-  background: radial-gradient(ellipse at 50% 30%, rgba(224, 69, 69, 0.35), transparent 60%), var(--bg);
-}
-
 .system-screen__icon {
   color: var(--text-2);
-}
-
-.system-screen--locked .system-screen__icon {
-  color: var(--danger);
 }
 
 .system-screen__title {
@@ -855,71 +820,6 @@ img {
   height: 100%;
   padding: 24px;
   overflow-y: auto;
-}
-
-.pin-pad {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-
-.pin-pad__title {
-  font-size: var(--fs-title);
-  min-height: 1em;
-}
-
-.pin-pad__dots {
-  display: flex;
-  gap: 14px;
-  padding: 8px 0;
-}
-
-.pin-pad__dot {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: 2px solid var(--text-2);
-}
-
-.pin-pad__dot--on {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-.pin-pad__error {
-  color: #ff8a8a;
-  font-weight: 600;
-  min-height: 1.4em;
-}
-
-.pin-pad__grid {
-  display: grid;
-  grid-template-columns: repeat(3, 88px);
-  gap: 12px;
-}
-
-.pin-pad__button {
-  width: 88px;
-  height: 88px;
-  border-radius: 50%;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text);
-  font-size: 32px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.pin-pad__button:active {
-  background: var(--surface-3);
-}
-
-.pin-pad__button--soft {
-  background: transparent;
-  color: var(--text-2);
 }
 
 /* ------------------------------------------------------------------------
@@ -1011,10 +911,6 @@ img {
 .pouring__name {
   font-size: 26px;
   line-height: 1.1;
-}
-
-.pouring__track {
-  margin: 0;
 }
 
 .pouring__count {
@@ -1289,4 +1185,8 @@ img {
   max-width: 360px;
   color: var(--text-2);
   font-size: 18px;
+}
+
+.pouring__stop {
+  width: 100%;
 }

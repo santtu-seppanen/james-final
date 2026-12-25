@@ -12,24 +12,23 @@
 //      recent errors and which config version is applied. The reply names
 //      the current version; if it's newer than ours, step 1 runs again.
 //
-// Deliberately a separate process from index.js (like reporter.js): a
+// Deliberately a separate process from index.js: a
 // cloud outage, a bug here or a slow DNS lookup can never block a pour.
 // index.js watches bottles/recipes files, so an applied config shows up on
 // the kiosk by itself. If the cloud is unreachable the last applied
 // (= last known good) files simply stay in place.
 //
-// Run from cron once a minute (one cycle, then exit):
-//   */1 * * * * node /home/pi/james-final/server/cloud-sync.js >> /home/pi/james-final/cloud-sync.log 2>&1
-// or as a long-running loop (JAMES_CLOUD_POLL_MS between cycles):
-//   node cloud-sync.js --daemon
-// Either way failures back off exponentially (state file keeps the timer,
-// so cron runs skip until the backoff expires).
+// Runs all the time as james-sync.service:
+//   node cloud-sync.js --daemon     a cycle every JAMES_CLOUD_POLL_MS (60 s)
+// Without --daemon it does one cycle and exits. Failures back off
+// exponentially.
 //
 // Env (server/.env): JAMES_CLOUD_URL, JAMES_CLOUD_DEVICE_TOKEN, optional
 // JAMES_CLOUD_POLL_MS, JAMES_CLOUD_TIMEOUT_MS, JAMES_SERVER_URL, JAMES_DATA_DIR.
 var fs = require('fs');
 var os = require('os');
 var path = require('path');
+var store = require('./store');
 var configValidate = require(path.join(__dirname, '..', 'cloud', 'shared', 'config-validate.js'));
 try {
   process.loadEnvFile(path.join(__dirname, '.env'));
@@ -62,22 +61,6 @@ function nowIso() {
   return new Date().toISOString();
 }
 
-function readJson(file, fallback) {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch (e) {
-    return fallback;
-  }
-}
-
-// Write to a temp file and rename so a crash mid-write can't leave a
-// half-written config for index.js to choke on.
-function writeJsonAtomic(file, value) {
-  var tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(value));
-  fs.renameSync(tmp, file);
-}
-
 function readText(file) {
   try {
     return fs.readFileSync(file, 'utf8').trim();
@@ -95,8 +78,6 @@ function defaultState() {
     nextAttemptAt: null,
     lastCapacities: {}, // slot -> {name, capacity}, for the per-bottle counters
     bottleCounters: {}, // name -> {pours, ml}
-    lastDrinksServed: null,
-    lastSplits: {}, // drink title -> count, from metrics.json
     poursOffset: 0, // bytes of pours.jsonl already reported
     errors: [],
   };
@@ -127,11 +108,15 @@ function createSyncClient(opts) {
     version: path.join(serverDir, 'VERSION'),
   };
 
-  var state = Object.assign(defaultState(), readJson(files.state, {}));
+  var state = Object.assign(defaultState(), store.readJson(files.state, {}));
 
+  // Only when something has changed: this runs every minute, on an SD card.
+  var savedState = JSON.stringify(state);
   function saveState() {
+    if (JSON.stringify(state) === savedState) return;
     try {
-      writeJsonAtomic(files.state, state);
+      store.writeJson(files.state, state);
+      savedState = JSON.stringify(state);
     } catch (e) {
       log('cloud-sync: could not save state: ' + e.message);
     }
@@ -154,7 +139,7 @@ function createSyncClient(opts) {
   // truth and replaces ours whenever it changes, so a drink is sent up first
   // and, until it has been, kept through any overwrite (see applyConfig).
   function readPending() {
-    var pending = readJson(files.pending, {});
+    var pending = store.readJson(files.pending, {});
     return pending && typeof pending === 'object' && !Array.isArray(pending) ? pending : {};
   }
 
@@ -182,7 +167,7 @@ function createSyncClient(opts) {
           // Sent or refused: either way it's no longer waiting.
           var left = readPending();
           delete left[id];
-          writeJsonAtomic(files.pending, left);
+          store.writeJson(files.pending, left);
           // The cloud list now differs from what we last looked at.
           state.etag = null;
         });
@@ -193,7 +178,9 @@ function createSyncClient(opts) {
   // --- config ---
 
   function fetchConfig() {
-    var extra = state.etag ? {'if-none-match': state.etag} : {};
+    // If the drinks or the bottles can't be read, ask for them again.
+    var intact = store.readJson(files.recipes, null) && store.readJson(files.bottles, null);
+    var extra = state.etag && intact ? {'if-none-match': state.etag} : {};
     return fetch(cloudUrl + '/api/device/config', {headers: headers(extra), timeout: timeoutMs}).then(function (res) {
       if (res.status === 304) return {status: 'unchanged'};
       if (res.status === 404) return {status: 'none'};
@@ -248,7 +235,7 @@ function createSyncClient(opts) {
       return false;
     }
     var config = result.config;
-    var liveBottles = readJson(files.bottles, []);
+    var liveBottles = store.readJson(files.bottles, []);
     if (!Array.isArray(liveBottles)) liveBottles = [];
     var merged = mergeBottles(config.bottles, liveBottles);
 
@@ -258,11 +245,11 @@ function createSyncClient(opts) {
       backups[file] = readText(file);
     });
     try {
-      writeJsonAtomic(files.available, config.availableBottles);
+      store.writeJson(files.available, config.availableBottles);
       // The cloud's list wins, except for drinks it hasn't been told about yet.
-      writeJsonAtomic(files.recipes, Object.assign({}, config.recipes, readPending()));
-      writeJsonAtomic(files.bottles, merged.bottles);
-      writeJsonAtomic(files.settings, config.settings);
+      store.writeJson(files.recipes, Object.assign({}, config.recipes, readPending()));
+      store.writeJson(files.bottles, merged.bottles);
+      store.writeJson(files.settings, config.settings);
     } catch (e) {
       Object.keys(backups).forEach(function (file) {
         if (backups[file] !== null) {
@@ -302,30 +289,6 @@ function createSyncClient(opts) {
       });
   }
 
-  function summaryValue(metrics, prefix) {
-    try {
-      var items = metrics.containers[1].controls[0].summaries[0].items;
-      for (var i = 0; i < items.length; i++) {
-        if (items[i] && String(items[i].title).indexOf(prefix) === 0) return Number(items[i].value) || 0;
-      }
-    } catch (e) {
-      // metrics.json missing or in an unexpected shape
-    }
-    return 0;
-  }
-
-  function drinkSplits(metrics) {
-    var out = {};
-    try {
-      metrics.containers[1].controls[0].metrics.forEach(function (split) {
-        if (split && split.title) out[split.title] = Number(split.value) || 0;
-      });
-    } catch (e) {
-      // no splits
-    }
-    return out;
-  }
-
   // Per-bottle pour counters from capacity decreases between cycles: a
   // decrease of N ml on a slot that still holds the same bottle is N ml
   // poured. Increases (refills, edits) are ignored.
@@ -347,15 +310,13 @@ function createSyncClient(opts) {
     state.lastCapacities = next;
   }
 
-  // New pours since the last cycle. Preferred source: pours.jsonl (one JSON
-  // object per line: {ts, recipeId, friendlyname, ingredients, alcoholMl}),
-  // which doesn't exist yet - see issue #15. Fallback: the per-drink counts
-  // in metrics.json, which only tell us how many, not when.
+  // New pours since the last cycle, from pours.jsonl (stats.js): one JSON
+  // object per line, {ts, recipeId, friendlyname, ingredients, alcoholMl}.
   //
-  // Returns {pours, commit}: the read position / last counts only move on
-  // when commit() is called after the cloud accepted the report, so pours
-  // made while the cloud is down are sent once it's back, not lost.
-  function collectPours(metrics, recipes) {
+  // Returns {pours, commit}: the read position only moves on when commit() is
+  // called after the cloud accepted the report, so pours made while the cloud
+  // is down are sent once it's back, not lost.
+  function collectPours() {
     var pours = [];
     var stamp = new Date(now()).toISOString();
     if (fs.existsSync(files.pours)) {
@@ -400,37 +361,7 @@ function createSyncClient(opts) {
       };
     }
 
-    var splits = drinkSplits(metrics);
-    var byName = {};
-    Object.keys(recipes).forEach(function (id) {
-      byName[recipes[id].friendlyname] = id;
-    });
-    var total = summaryValue(metrics, 'Drinks served');
-    // Counters live in index.js memory, so a backend restart resets them to
-    // 0 - treat a drop as a restart and start counting from the new base.
-    var restarted = state.lastDrinksServed !== null && total < state.lastDrinksServed;
-    if (state.lastDrinksServed !== null && !restarted) {
-      Object.keys(splits).forEach(function (title) {
-        var delta = splits[title] - (state.lastSplits[title] || 0);
-        var alcoholPerDrink = 0;
-        var recipe = byName[title] ? recipes[byName[title]] : null;
-        if (recipe) {
-          recipe.ingredients.forEach(function (ing) {
-            if (!ing.manual) alcoholPerDrink += Number(ing.serving) || 0;
-          });
-        }
-        for (var i = 0; i < delta && i < 50; i++) {
-          pours.push({recipeId: byName[title] || null, friendlyName: title, alcoholMl: alcoholPerDrink, pouredAt: stamp});
-        }
-      });
-    }
-    return {
-      pours: pours,
-      commit: function () {
-        state.lastSplits = splits;
-        state.lastDrinksServed = total;
-      },
-    };
+    return {pours: pours, commit: function () {}};
   }
 
   function systemInfo() {
@@ -456,14 +387,14 @@ function createSyncClient(opts) {
   }
 
   function buildStats(server) {
-    var bottles = readJson(files.bottles, []);
+    var bottles = store.readJson(files.bottles, []);
     if (!Array.isArray(bottles)) bottles = [];
-    var recipes = readJson(files.recipes, {});
-    var available = readJson(files.available, []);
-    var metrics = readJson(files.metrics, null);
+    var recipes = store.readJson(files.recipes, {});
+    var available = store.readJson(files.available, []);
+    var metrics = store.readJson(files.metrics, null) || {};
 
     updateBottleCounters(bottles);
-    var pours = collectPours(metrics, recipes);
+    var pours = collectPours();
 
     var payload = {
       deviceVersion: readText(files.version) || server.version || null,
@@ -484,8 +415,8 @@ function createSyncClient(opts) {
       }),
       availableBottles: Array.isArray(available) ? available : [],
       counters: {
-        drinksServed: summaryValue(metrics, 'Drinks served'),
-        alcoholServedMl: summaryValue(metrics, 'Alcohol poured'),
+        drinksServed: Number(metrics.drinksServed) || 0,
+        alcoholServedMl: Number(metrics.alcoholServedMl) || 0,
       },
       bottleCounters: state.bottleCounters,
       pours: pours.pours,

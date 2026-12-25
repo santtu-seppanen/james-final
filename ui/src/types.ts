@@ -29,24 +29,16 @@ export interface Recipe {
   color?: string;
 }
 
-// Strength steps from issue #19. Only "regular" is pourable until the
-// backend applies the factor itself - see src/features.ts.
-export type Strength = 'mocktail' | 'light' | 'regular' | 'strong';
-
 export interface PourResult {
   success: boolean;
   pourTime: number;
   error?: string;
-  // Returned once show mode exists on the backend (issue #4). Absent today.
-  show?: {track?: string; bpm?: number; startedAt?: number};
 }
 
 export interface ServoStateEvent {
   servos?: boolean[];
   bottles?: Bottle[];
   drinks?: Recipe[];
-  // Emitted by a future /api/estop (issue #9). Never sent today.
-  estop?: boolean;
-  // The glass carriage failed mid-pour; nothing more is poured.
+  // The pour ended early: stopped by hand, or the carriage failed.
   pourError?: string;
 }
