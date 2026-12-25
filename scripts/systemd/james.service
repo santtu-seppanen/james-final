@@ -5,6 +5,8 @@ Description=James drink server
 User=pi
 WorkingDirectory=/home/pi/james-final/server
 Environment=NODE_ENV=production
+# Keeps the compiled JavaScript, so the next start is quicker.
+Environment=NODE_COMPILE_CACHE=/home/pi/.cache/node
 ExecStart=/usr/local/bin/node index.js
 Restart=always
 RestartSec=1

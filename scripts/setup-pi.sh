@@ -41,6 +41,8 @@ sudo sed -i '/^# >>> James/,/^# <<< James/d; /^# Keeps the stepper driver/d; /^g
   echo 'gpio=22=op,dh'
   echo '# Shutdown button between pins 18 (GPIO 24) and 20 (GND).'
   echo 'dtoverlay=gpio-shutdown,gpio_pin=24,active_low=1,gpio_pull=up,debounce=200'
+  echo '# Bluetooth is not used.'
+  echo 'dtoverlay=disable-bt'
   echo '# The servos: every pin in server/servos_config.json.'
   for pin in $(grep -o ': *[0-9][0-9]*' server/servos_config.json | tr -dc '0-9\n'); do
     echo "gpio=$pin=op,dl"
@@ -48,6 +50,16 @@ sudo sed -i '/^# >>> James/,/^# <<< James/d; /^# Keeps the stepper driver/d; /^g
   done
   echo '# <<< James'
 } | sudo tee -a $CONFIG > /dev/null
+# The kernel has the SD card and ext4 drivers built in, so it needs no
+# initramfs (14 MB to load and unpack). There is no camera to look for.
+sudo sed -i 's/^auto_initramfs=1/auto_initramfs=0/; s/^camera_auto_detect=1/camera_auto_detect=0/' $CONFIG
+# Camera and video codec drivers, which nothing here uses.
+printf 'blacklist %s\n' bcm2835_codec bcm2835_v4l2 bcm2835_isp | sudo tee /etc/modprobe.d/james.conf > /dev/null
+# The boot partition is checked and mounted when something opens it, not at boot.
+sudo sed -i '\#[[:space:]]/boot/firmware[[:space:]]#s/[[:space:]]defaults[[:space:]]/ defaults,noauto,x-systemd.automount,x-systemd.idle-timeout=60 /' /etc/fstab
+# Swap in compressed memory only: no swap file to prepare, no wear on the card.
+sudo mkdir -p /etc/rpi/swap.conf.d
+printf '[Main]\nMechanism=zram\n' | sudo tee /etc/rpi/swap.conf.d/james.conf > /dev/null
 # No kernel messages or cursor on the guests' screen.
 for word in quiet loglevel=3 vt.global_cursor_default=0 logo.nologo; do
   grep -qw -- "$word" $CMDLINE || sudo sed -i "1s/\$/ $word/" $CMDLINE
@@ -60,9 +72,15 @@ sudo systemctl daemon-reload
 # Services nothing here uses. cloud-init has done its job on the first boot.
 sudo touch /etc/cloud/cloud-init.disabled
 for unit in bluetooth hciuart ModemManager NetworkManager-wait-online rpi-eeprom-update udisks2 \
-            serial-getty@ttyS0 getty@tty1 apt-daily.timer apt-daily-upgrade.timer man-db.timer; do
+            serial-getty@ttyS0 getty@tty1 apt-daily.timer apt-daily-upgrade.timer man-db.timer \
+            cloud-init-local cloud-init-main cloud-init-network cloud-config cloud-final \
+            cloud-init-hotplugd.socket e2scrub_reap e2scrub_all.timer dpkg-db-backup.timer \
+            keyboard-setup console-setup; do
   sudo systemctl disable --now "$unit" > /dev/null 2>&1 || true
 done
+# Started by others, so disabling is not enough.
+sudo systemctl mask systemd-binfmt.service proc-sys-fs-binfmt_misc.automount > /dev/null 2>&1 || true
+sudo systemctl --global mask mpris-proxy.service > /dev/null 2>&1 || true
 
 # Power saving makes the Wi-Fi slow to answer.
 printf '[connection]\nwifi.powersave=2\n' | sudo tee /etc/NetworkManager/conf.d/james.conf > /dev/null

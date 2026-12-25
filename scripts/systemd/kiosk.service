@@ -1,7 +1,8 @@
 [Unit]
 Description=James kiosk browser
 Wants=james.service
-After=james.service systemd-user-sessions.service dbus.socket
+# Not after systemd-user-sessions.service: that one waits for the Wi-Fi.
+After=james.service systemd-logind.service seatd.service dbus.socket
 Conflicts=getty@tty1.service
 After=getty@tty1.service
 

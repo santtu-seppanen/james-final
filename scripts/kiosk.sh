@@ -5,7 +5,7 @@
 #
 # The panel is used as it is, landscape: the page turns itself upright
 # (PORTRAIT_ROTATION in ui/src/config.ts).
-until curl -sf http://localhost:8000/api/version > /dev/null; do sleep 0.5; done
+until curl -sf http://localhost:8000/api/version > /dev/null; do sleep 0.2; done
 
 cage -- chromium --ozone-platform=wayland --kiosk --incognito --noerrdialogs \
   --no-first-run --disable-infobars --disable-translate --disable-extensions \
