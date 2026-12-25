@@ -14,7 +14,7 @@ CMDLINE=/boot/firmware/cmdline.txt
 echo "Installing packages..."
 sudo apt-get update -q
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
-  chromium cage curl git xz-utils python3-rpi-lgpio fonts-roboto-unhinted
+  chromium cage curl git xz-utils python3-rpi-lgpio fonts-roboto-unhinted logrotate
 
 # Node 22 is the last one nodejs.org builds for 32-bit ARM.
 if ! node -v 2> /dev/null | grep -q '^v22'; then
@@ -92,6 +92,15 @@ printf '[connection]\nwifi.powersave=2\n' | sudo tee /etc/NetworkManager/conf.d/
   echo "*/5 * * * * sh $REPO_DIR/scripts/deploy.sh >> $REPO_DIR/deploy.log 2>&1"
   echo "* * * * * node $REPO_DIR/server/cloud-sync.js >> $REPO_DIR/cloud-sync.log 2>&1"
 } | crontab -
+
+sudo tee /etc/logrotate.d/james > /dev/null << EOF
+$REPO_DIR/*.log {
+  size 1M
+  rotate 2
+  missingok
+  su pi pi
+}
+EOF
 
 [ -f ui/build/index.html ] || sh scripts/build.sh
 sudo systemctl enable james.service kiosk.service
