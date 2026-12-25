@@ -1002,10 +1002,10 @@ img {
   flex-wrap: nowrap;
 }
 
-/* In the margin left of the buttons, so nothing moves when it comes or goes. */
+/* In the margin right of the power button, so nothing moves when it comes or goes. */
 .home__offline {
   position: absolute;
-  left: 10px;
+  right: 10px;
   top: 32px;
   color: var(--warn);
 }
