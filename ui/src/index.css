@@ -72,7 +72,7 @@ html {
 }
 
 body {
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: Roboto, system-ui, -apple-system, 'Segoe UI', sans-serif;
   font-size: var(--fs-body);
   line-height: 1.3;
   background: var(--bg);
