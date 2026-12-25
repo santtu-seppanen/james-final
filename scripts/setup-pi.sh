@@ -67,6 +67,10 @@ done
 
 echo "Installing services..."
 sudo cp scripts/systemd/james.service scripts/systemd/kiosk.service /etc/systemd/system/
+# Every login session, the kiosk's too, waits for this service, and it waits
+# for the Wi-Fi. That is for accounts that live on a server: not needed here.
+sed '/^After=/s/ network\.target//' /usr/lib/systemd/system/systemd-user-sessions.service |
+  sudo tee /etc/systemd/system/systemd-user-sessions.service > /dev/null
 sudo systemctl daemon-reload
 
 # Services nothing here uses. cloud-init has done its job on the first boot.

@@ -1,19 +1,18 @@
 #!/bin/sh
 # The kiosk browser, full screen in Cage (a Wayland compositor that shows one
 # program and nothing else). Run by kiosk.service, which restarts it if it
-# ever exits. Opens kiosk-start.html, which waits for the drink server, so
-# that the browser and the server can start side by side.
+# ever exits. Cage starts at the same time as the drink server, and the
+# browser once the server answers, so nobody sees an error page.
 #
 # The panel is used as it is, landscape: the page turns itself upright
 # (PORTRAIT_ROTATION in ui/src/config.ts).
-cd "$(dirname "$0")"
-
-cage -- chromium --ozone-platform=wayland --kiosk --incognito --noerrdialogs \
+cage -- sh -c 'until curl -sf "$0/api/version" > /dev/null; do sleep 0.2; done; exec "$@" "$0"' \
+  http://localhost:8000 chromium --ozone-platform=wayland --kiosk --incognito --noerrdialogs \
   --no-first-run --disable-infobars --disable-translate --disable-extensions \
   --disable-component-update --disable-background-networking --disable-sync \
   --disable-features=Translate,MediaRouter --password-store=basic \
   --renderer-process-limit=1 --overscroll-history-navigation=0 --disable-pinch \
-  --disk-cache-dir=/tmp/chromium-cache "file://$PWD/kiosk-start.html" &
+  --disk-cache-dir=/tmp/chromium-cache &
 cage=$!
 
 # The page keeps a connection open to the server (/api/events).
