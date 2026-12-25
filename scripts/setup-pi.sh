@@ -75,7 +75,7 @@ for unit in bluetooth hciuart ModemManager NetworkManager-wait-online rpi-eeprom
             serial-getty@ttyS0 getty@tty1 apt-daily.timer apt-daily-upgrade.timer man-db.timer \
             cloud-init-local cloud-init-main cloud-init-network cloud-config cloud-final \
             cloud-init-hotplugd.socket e2scrub_reap e2scrub_all.timer dpkg-db-backup.timer \
-            keyboard-setup console-setup; do
+            keyboard-setup console-setup sshswitch; do
   sudo systemctl disable --now "$unit" > /dev/null 2>&1 || true
 done
 # Started by others, so disabling is not enough.

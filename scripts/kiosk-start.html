@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- What the kiosk browser opens first, so that it can start at the same time
+     as the drink server. Goes on to the server as soon as that answers. -->
+<meta charset="utf-8">
+<title>James</title>
+<style>html { background: #0b0b0e }</style>
+<script>
+  const go = () =>
+    fetch('http://localhost:8000/api/version', {mode: 'no-cors', cache: 'no-store'}).then(
+      () => location.replace('http://localhost:8000/'),
+      () => setTimeout(go, 200),
+    );
+  go();
+</script>
