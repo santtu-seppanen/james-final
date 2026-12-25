@@ -9,7 +9,7 @@ Reads one command per line on stdin and answers "ok <mm>" or "error <why>":
   release     let go of the motor (the next move needs a new "home")
   stop        stop at once; also works in the middle of a move
 
-Works with the Pi's Python 3.7. Positions are only trusted after "home".
+Positions are only trusted after "home".
 """
 import json
 import math
@@ -55,7 +55,6 @@ class Actuator:
         self.step_pin, self.dir_pin, self.en_pin = pins["step"], pins["dir"], pins["enable"]
         self.home_pin = pins["home"]
         self.end_pin = pins["end"] if config["useEndSwitch"] else None
-        gpio.setwarnings(False)
         gpio.setmode(gpio.BCM)
         # EN is active low: high = motor off.
         gpio.setup(self.en_pin, gpio.OUT, initial=gpio.HIGH)
@@ -201,8 +200,9 @@ def handle(actuator, line):
 
 def main():
     try:
-        import RPi.GPIO as gpio
-    except Exception as e:  # not installed, or not a Pi
+        import gpiomem as gpio
+        gpio.setmode(gpio.BCM)
+    except Exception as e:  # not a Pi, or not a Pi 1-3
         print("error cannot use GPIO: %s" % str(e).replace("\n", " "), flush=True)
         return 1
 

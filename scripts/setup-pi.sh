@@ -16,7 +16,7 @@ CMDLINE=/boot/firmware/cmdline.txt
 echo "Installing packages..."
 sudo apt-get update -q
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
-  chromium cage curl git xz-utils python3-rpi-lgpio fonts-roboto-unhinted logrotate
+  chromium cage curl git xz-utils fonts-roboto-unhinted logrotate
 
 # Node 22 is the last one nodejs.org builds for 32-bit ARM.
 if ! node -v 2> /dev/null | grep -q '^v22'; then
