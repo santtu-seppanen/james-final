@@ -66,7 +66,7 @@ for word in quiet loglevel=3 vt.global_cursor_default=0 logo.nologo; do
 done
 
 echo "Installing services..."
-sudo cp scripts/systemd/james.service scripts/systemd/kiosk.service /etc/systemd/system/
+sudo cp scripts/systemd/* /etc/systemd/system/
 # Every login session, the kiosk's too, waits for this service, and it waits
 # for the Wi-Fi. That is for accounts that live on a server: not needed here.
 sed '/^After=/s/ network\.target//' /usr/lib/systemd/system/systemd-user-sessions.service |
@@ -115,5 +115,6 @@ EOF
 
 [ -f ui/build/index.html ] || sh scripts/build.sh
 sudo systemctl enable james.service kiosk.service
+sudo systemctl enable --now james-update.timer
 sudo systemctl set-default graphical.target > /dev/null 2>&1
 echo "Done. Now: sudo reboot"

@@ -1,0 +1,11 @@
+[Unit]
+Description=James system updates
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /home/pi/james-final/scripts/update-os.sh
+# Gives way to the kiosk.
+Nice=19
+IOSchedulingClass=idle

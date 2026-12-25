@@ -120,8 +120,7 @@ carriage (negative if they trail the other way); without it shot mode is refused
 ### Shutting down
 
 The power button on the home screen asks first, then runs `systemctl
-poweroff` through `POST /api/shutdown`, which only answers the Pi itself and
-refuses while pouring. The physical button (pins 18 and 20, connects to ground
+poweroff` through `POST /api/shutdown`, which refuses while pouring. The physical button (pins 18 and 20, connects to ground
 when pressed) works even if the screen is stuck, but does not wait for a pour
 to finish. `setup-pi.sh` turns it on; it needs a reboot. Starting again takes a
 power cycle.
@@ -163,8 +162,15 @@ reload itself, the UI polls `GET /api/version` (`App.tsx`) against
 its own build-time SHA (`__APP_VERSION__`, set by `scripts/build.sh`) and
 reloads from the home screen when they drift apart.
 
+### System updates
+
+`james-update.timer` installs Debian and browser updates once a week
+(`scripts/update-os.sh`), at low priority and without rebooting.
+
 ### Security notes
 
+- The server is on the whole network without a login, so anything but reading
+  is refused unless it comes from the Pi itself (`server/local-only.js`).
 - The admin PIN is checked **client-side only**, inside the bundle — it
   deters casual taps on a kiosk touchscreen, it is not real auth. Read from
   `VITE_ADMIN_PIN` (see `ui/.env.example`), not hardcoded.

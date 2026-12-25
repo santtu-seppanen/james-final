@@ -21,6 +21,7 @@ var pourOrderModule = require("./pourOrder");
 var actuatorModule = require("./actuator");
 var statusLeds = require("./status-leds");
 var gpio = require("./gpio");
+var localOnly = require("./local-only").localOnly;
 var servoDriver = require("./servos").createServos();
 // Live, mutable state (bottle levels, saved recipes, usage metrics) lives
 // outside the git-tracked directory when JAMES_DATA_DIR is set, so that
@@ -109,6 +110,7 @@ let alcoholServed = 0;
 let drinksSplits = [];
 
 // middleware
+app.use(localOnly);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 // The kiosk UI (ui/build, built by scripts/deploy.sh) is served from here, so
@@ -136,7 +138,7 @@ app.get("/api/version", (req, res) => {
   } catch (e) {
     // No VERSION file (e.g. local dev, not deployed via the script) - fine.
   }
-  res.json({ version });
+  res.json({ version, pouring: isPouring() });
 });
 
 app.get("/getBottles", (req, res) => {
@@ -268,14 +270,9 @@ app.post("/shots", (req, res) => {
   res.json(JSON.stringify({ success: true, pourTime: pourShots(choice.slot) }));
 });
 
-// The power button on the kiosk. Only the Pi's own browser may use it: the
-// server listens on the whole network.
+// The power button on the kiosk.
 app.post("/api/shutdown", (req, res) => {
-  const from = String(req.socket.remoteAddress || "").replace(/^::ffff:/, "");
-  if (from !== "127.0.0.1" && from !== "::1") {
-    return res.status(403).json({ error: "Only from the touchscreen" });
-  }
-  if (actuatorBusy || Date.now() < pouringUntil) {
+  if (isPouring()) {
     return res.status(409).json({ error: "James is still pouring" });
   }
   console.log("Shutting down");
@@ -344,9 +341,13 @@ app.post("/api/save-recipe", (req, res) => {
   res.json({ id, friendlyname: name });
 });
 
+function isPouring() {
+  return actuatorBusy || Date.now() < pouringUntil;
+}
+
 // Why a new pour can't start right now, or null.
 function pourProblem() {
-  if (actuatorBusy || Date.now() < pouringUntil) return "James is still pouring";
+  if (isPouring()) return "James is still pouring";
   if (!actuator.enabled) return null;
   const problem = actuatorModule.configProblem(actuator, Object.keys(servos).length);
   if (!problem) return null;
@@ -571,7 +572,7 @@ function machineStatus() {
     const problem = actuatorModule.configProblem(actuator, Object.keys(servos).length);
     if (problem) fault = "actuator_config.json: " + problem;
   }
-  return { pouring: actuatorBusy || Date.now() < pouringUntil, fault: fault };
+  return { pouring: isPouring(), fault: fault };
 }
 const leds = statusLeds.start(machineStatus);
 ["SIGTERM", "SIGINT"].forEach((signal) =>
