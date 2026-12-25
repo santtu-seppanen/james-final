@@ -16,6 +16,7 @@ var fs = require("fs");
 var exec = require("child_process").exec;
 var aiModule = require("./ai");
 var shots = require("./shots");
+var levels = require("./levels");
 var pourOrderModule = require("./pourOrder");
 var actuatorModule = require("./actuator");
 var statusLeds = require("./status-leds");
@@ -278,11 +279,6 @@ app.post("/api/shutdown", (req, res) => {
     return res.status(409).json({ error: "James is still pouring" });
   }
   console.log("Shutting down");
-  if (saveBottlesTimer) {
-    clearTimeout(saveBottlesTimer);
-    saveBottlesTimer = null;
-    writeBottles();
-  }
   exec("sudo -n systemctl poweroff", (err) => {
     if (err) {
       console.log("Could not shut down: " + err);
@@ -362,14 +358,14 @@ function pourProblem() {
 function pourWithActuator(stops) {
   const total = actuatorModule.estimateMs(actuator, stops, pourTimeoutMs, actuatorParked);
   const servoState = servos_off();
+  const names = bottles.map((b) => b.name); // as planned: the cloud may swap one mid-pour
   actuatorBusy = true;
   actuatorParked = false;
   toggleLed(1);
 
   const dose = (stop, openMs) =>
     new Promise((resolve) => {
-      bottles[stop.slot].capacity = bottles[stop.slot].capacity - bottles[stop.slot].serving;
-      saveBottlesSoon();
+      bottles = levels.takeDose(bottlesConfig, stop.slot, names[stop.slot], bottles);
       openServo(stop.slot, openMs);
       servoState[stop.slot] = true;
       live.emit({ servos: servoState });
@@ -450,9 +446,7 @@ function pourDrink(recipe) {
         const leftOver = step.pours - j;
         const openTimeout = leftOver < 1 ? leftOver * 4000 : 4000;
         setTimeout(() => {
-          // bottles can be re-read from disk mid-pour, so look the slot up again.
-          bottles[i].capacity = bottles[i].capacity - bottles[i].serving;
-          saveBottlesSoon();
+          bottles = levels.takeDose(bottlesConfig, i, bottle.name, bottles);
           openServo(i, openTimeout);
           servoState[i] = true;
           live.emit({ servos: servoState });
@@ -503,13 +497,13 @@ function pourShots(slot) {
         .map((positionMm) => ({ slot: slot, positionMm: positionMm, doses: [4000] })),
     );
   }
+  const bottleName = bottles[slot].name;
   const plan = shots.planShots({ slotMs: pourTimeoutMs, beltMs: beltMs });
   var servoState = servos_off();
   toggleLed(1);
   plan.fills.forEach((at) => {
     setTimeout(() => {
-      bottles[slot].capacity = bottles[slot].capacity - bottles[slot].serving;
-      saveBottlesSoon();
+      bottles = levels.takeDose(bottlesConfig, slot, bottleName, bottles);
       openServo(slot, 4000);
       servoState[slot] = true;
       live.emit({ servos: servoState });
@@ -655,28 +649,6 @@ function openServo(servoNumber, openTime) {
   setTimeout(() => servoDriver.move(pin, close), openTime);
 }
 
-// Bottle levels only changed in memory until now, so a restart (every deploy)
-// put every bottle back to full and the cloud dashboard never saw a pour.
-// Write them out shortly after each pour step; one write covers a burst.
-var saveBottlesTimer = null;
-function saveBottlesSoon() {
-  if (saveBottlesTimer) return;
-  saveBottlesTimer = setTimeout(() => {
-    saveBottlesTimer = null;
-    writeBottles();
-  }, 1000);
-}
-
-function writeBottles() {
-  const tmp = bottlesConfig + ".tmp";
-  try {
-    fs.writeFileSync(tmp, JSON.stringify(bottles));
-    fs.renameSync(tmp, bottlesConfig);
-  } catch (e) {
-    console.log("Could not save bottle levels: " + e);
-  }
-}
-
 function checkBottleName(bottleName, ingredientName) {
   return (
     bottleName.replace(" ", "").toUpperCase() ===
@@ -693,8 +665,7 @@ function getDrinks(filterBottles) {
   let drinks = [];
 
   try {
-    // Levels still waiting to be written are newer than the file.
-    if (!saveBottlesTimer) bottles = JSON.parse(fs.readFileSync(bottlesConfig));
+    bottles = JSON.parse(fs.readFileSync(bottlesConfig));
     recipes = JSON.parse(fs.readFileSync(recipesConfig));
 
     for (const [key, value] of Object.entries(recipes)) {
