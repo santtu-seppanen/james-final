@@ -86,6 +86,13 @@ done
 sudo systemctl mask systemd-binfmt.service proc-sys-fs-binfmt_misc.automount > /dev/null 2>&1 || true
 sudo systemctl --global mask mpris-proxy.service > /dev/null 2>&1 || true
 
+# The unused HDMI port (its remote control input) counts as a mouse, which
+# puts a pointer in the middle of the kiosk's screen.
+echo 'SUBSYSTEM=="input", ATTRS{name}=="vc4-hdmi", ENV{LIBINPUT_IGNORE_DEVICE}="1"' |
+  sudo tee /etc/udev/rules.d/99-james-no-pointer.rules > /dev/null
+sudo udevadm control --reload
+sudo udevadm trigger --subsystem-match=input
+
 # Power saving makes the Wi-Fi slow to answer.
 printf '[connection]\nwifi.powersave=2\n' | sudo tee /etc/NetworkManager/conf.d/james.conf > /dev/null
 
