@@ -59,18 +59,27 @@
 | Servo 2 / slot 1 | 31 | 6 | ServoBlaster |
 | Servo 3 / slot 2 | 33 | 13 | ServoBlaster |
 | Servo 4 / slot 3 | 35 | 19 | ServoBlaster |
-| Servo 5 / slot 4 | 37 | 26 | ServoBlaster |
+| Servo 5 / slot 4 | 36 | 16 | ServoBlaster |
 | Servo 6 / slot 5 | 32 | 12 | ServoBlaster |
 | Stepper STEP | 11 | 17 | `server/actuator.py` |
 | Stepper DIR | 13 | 27 | `server/actuator.py` |
 | Stepper ENABLE | 15 | 22 | `server/actuator.py` |
 | Limit switch HOME (NC) | 16 | 23 | `server/actuator.py` |
 | Limit switch END (NC) | 18 | 24 | `server/actuator.py` |
+| Green LED (ready), GND | 21, 25 | 9 | `server/status-leds.js` |
+| Red LED (fault), GND | 37, 39 | 26 | `server/status-leds.js` |
 | Display +5 V / GND | 4 / 6 | - | - |
 | Common ground | 34 | - | - |
+| Limit switch grounds | 14, 20 | - | - |
+
+Each LED needs its own series resistor (330 ohm). Green steady = ready, green
+blinking = pouring, red = fault: the last pour was cut short, ServoBlaster is
+not running or the carriage is on but not calibrated. The reason is in the log
+(`journalctl -u james`). Red after a cut-short pour goes out with the next pour
+that works, or a restart. Both off = the drink server is not running.
 
 ServoBlaster's default pins overlap the stepper and limit switch pins, so
-it must be started with `--p1pins=29,31,33,35,37,32`. `scripts/setup-pi.sh`
+it must be started with `--p1pins=29,31,33,35,36,32`. `scripts/setup-pi.sh`
 sets that from `servos_config.json`; run it again on the Pi whenever the
 servo pins change (`deploy.sh` does not do it).
 

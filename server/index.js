@@ -14,6 +14,7 @@ var aiModule = require("./ai");
 var shots = require("./shots");
 var pourOrderModule = require("./pourOrder");
 var actuatorModule = require("./actuator");
+var statusLeds = require("./status-leds");
 var path = require("path");
 // Live, mutable state (bottle levels, saved recipes, usage metrics) lives
 // outside the git-tracked directory when JAMES_DATA_DIR is set, so that
@@ -39,6 +40,7 @@ const actuator = actuatorModule.loadConfig(actuatorDataDir);
 const actuatorDriver = actuatorModule.createDriver({ dataDir: actuatorDataDir });
 let actuatorParked = false; // true once a trip has ended at home
 let actuatorBusy = false;
+let lastPourError = null; // cleared by the next pour that works
 let pouringUntil = 0;
 const socketName = "servoState";
 // ****** Metrics variables ******
@@ -376,10 +378,12 @@ function pourWithActuator(stops) {
     .runTrip({ config: actuator, driver: actuatorDriver, stops: stops, dose: dose })
     .then(() => {
       actuatorParked = true;
+      lastPourError = null;
       finish();
     })
     .catch((err) => {
       console.log("Pour stopped: " + err.message);
+      lastPourError = err.message;
       finish();
       io.emit(socketName, { servos: servos_off(), pourError: err.message });
     });
@@ -562,6 +566,24 @@ io.on("connection", (localSocket) => {
 });
 
 resetServos();
+
+// What the green and red LEDs show.
+function machineStatus() {
+  let fault = lastPourError;
+  if (!fault && !fs.existsSync("/dev/servoblaster")) fault = "ServoBlaster is not running";
+  if (!fault && actuator.enabled) {
+    const problem = actuatorModule.configProblem(actuator, Object.keys(servos).length);
+    if (problem) fault = "actuator_config.json: " + problem;
+  }
+  return { pouring: actuatorBusy || Date.now() < pouringUntil, fault: fault };
+}
+const leds = statusLeds.start(machineStatus);
+["SIGTERM", "SIGINT"].forEach((signal) =>
+  process.on(signal, () => {
+    leds.stop();
+    process.exit(0);
+  }),
+);
 
 fs.watchFile(bottlesConfig, (curr, prev) => {
   getDrinks(true);
