@@ -2,6 +2,7 @@
 // they follow the text colour of whatever button they sit in. Decorative
 // by default (aria-hidden) - the surrounding control carries the label.
 const PATHS: Record<string, string> = {
+  noWifi: 'M2 2l20 20M8.5 16.4a5 5 0 017 0M5 12.9a10 10 0 015.2-2.7M19 12.9a10 10 0 00-2-1.5M2 8.8a15 15 0 014.2-2.6M22 8.8A15 15 0 0010.7 5M12 20h.01',
   sparkles: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3zM5 17l.9 2.1L8 20l-2.1.9L5 23l-.9-2.1L2 20l2.1-.9L5 17zM19 15l.7 1.6 1.6.7-1.6.7L19 19.6l-.7-1.6-1.6-.7 1.6-.7.7-1.6z',
   robot: 'M12 2v3M8 5h8a3 3 0 013 3v8a3 3 0 01-3 3H8a3 3 0 01-3-3V8a3 3 0 013-3zM9 11h.01M15 11h.01M9 15h6M2 11v4M22 11v4',
   power: 'M12 2v10M18.4 6.6a9 9 0 11-12.8 0',

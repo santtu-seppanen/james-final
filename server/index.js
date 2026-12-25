@@ -18,6 +18,7 @@ const gpio = require('./gpio');
 const levels = require('./levels');
 const {localOnly} = require('./local-only');
 const {createPourer, Stopped, OPEN_MS} = require('./pourer');
+const {watchNetwork} = require('./network');
 const pourOrder = require('./pourOrder');
 const servoPins = Object.values(require('./servos_config.json'));
 const servos = require('./servos').createServos();
@@ -64,8 +65,15 @@ function menu() {
   const drinks = Object.entries(recipes)
     .filter(([, recipe]) => recipe.ingredients.every(loaded))
     .map(([id, {friendlyname, ingredients, imageUrl, garnish, color}]) => ({name: id, friendlyname, ingredients, imageUrl, garnish, color}));
-  return {drinks, bottles};
+  return {drinks, bottles, online: network.isOnline()};
 }
+
+// The kiosk shows a mark while there is no internet.
+const cloudHost = process.env.JAMES_CLOUD_URL ? new URL(process.env.JAMES_CLOUD_URL).hostname : '1.1.1.1';
+const network = watchNetwork(cloudHost, (online) => {
+  console.log(online ? 'Internet connection' : 'No internet connection');
+  live.emit({online});
+});
 
 function reload() {
   load();

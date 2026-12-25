@@ -34,7 +34,8 @@ export default function App() {
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [servos, setServos] = useState<boolean[]>(new Array(6).fill(false));
   const [loaded, setLoaded] = useState(false);
-  const [offline, setOffline] = useState(false);
+  const [offline, setOffline] = useState(false); // from the drink server
+  const [internet, setInternet] = useState(true);
   const [stale, setStale] = useState(false);
   const [selectedDrink, setSelectedDrink] = useState<Recipe | null>(null);
   const [aiDrink, setAiDrink] = useState<Recipe | null>(null); // invented, not yet on the menu
@@ -69,6 +70,7 @@ export default function App() {
       const data = JSON.parse(event.data) as ServoStateEvent;
       if (data.servos) setServos(data.servos);
       if (data.bottles) setBottles(data.bottles);
+      if (typeof data.online === 'boolean') setInternet(data.online);
       if (data.drinks) {
         setRecipes(data.drinks);
         setLoaded(true);
@@ -220,6 +222,7 @@ export default function App() {
       <HomeScreen
         bottles={bottles}
         recipes={recipes}
+        internet={internet}
         focusDrink={focusDrink}
         onInvent={inventDrink}
         shotMode={shotMode}

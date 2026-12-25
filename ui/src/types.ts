@@ -39,6 +39,8 @@ export interface ServoStateEvent {
   servos?: boolean[];
   bottles?: Bottle[];
   drinks?: Recipe[];
+  // Does the Pi reach the internet? null until it has tried.
+  online?: boolean | null;
   // The pour ended early: stopped by hand, or the carriage failed.
   pourError?: string;
 }

@@ -8,6 +8,8 @@ import {Icon} from './Icon';
 interface Props {
   bottles: Bottle[];
   recipes: Recipe[];
+  // Without it there are no AI drinks, and changes from the cloud wait.
+  internet: boolean;
   // Menu id of a drink the ring should open on (one just added from the AI page).
   focusDrink: string | null;
   // The AI drink was poured: App opens its page right away and fills it in when James is done.
@@ -33,7 +35,7 @@ const AI_ITEM: Recipe = {
 const SPIN_MS = 4000; // the ring turns by itself ...
 const PAUSE_MS = 12000; // ... except for this long after someone touches it
 
-export function HomeScreen({bottles, recipes, focusDrink, onInvent, shotMode, onShotMode, onPour, onPower}: Props) {
+export function HomeScreen({bottles, recipes, internet, focusDrink, onInvent, shotMode, onShotMode, onPour, onPower}: Props) {
   const [index, setIndex] = useState(() =>
     Math.max(0, recipes.filter((r) => availability(r, bottles).pourable).findIndex((r) => r.name === focusDrink)),
   );
@@ -41,7 +43,7 @@ export function HomeScreen({bottles, recipes, focusDrink, onInvent, shotMode, on
 
   const pourable = shotMode ? shotRecipes(bottles) : recipes.filter((r) => availability(r, bottles).pourable);
   // Needs two loaded bottles to have anything to work with.
-  const aiPossible = !shotMode && bottles.filter((b) => b.name !== 'empty' && Number(b.capacity) > 0).length >= 2;
+  const aiPossible = internet && !shotMode && bottles.filter((b) => b.name !== 'empty' && Number(b.capacity) > 0).length >= 2;
   const items = aiPossible ? [...pourable, AI_ITEM] : pourable;
   const front = items.length > 0 ? ((index % items.length) + items.length) % items.length : 0;
 
@@ -73,6 +75,11 @@ export function HomeScreen({bottles, recipes, focusDrink, onInvent, shotMode, on
   return (
     <div className="home" onPointerDown={touch}>
       <div className="home__top">
+        {!internet && (
+          <span className="home__offline" role="img" aria-label="No internet connection">
+            <Icon name="noWifi" size={28} />
+          </span>
+        )}
         <button
           className="pill pill--surprise"
           onClick={surprise}

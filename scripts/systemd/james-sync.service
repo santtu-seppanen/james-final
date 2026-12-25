@@ -7,8 +7,6 @@ After=james.service
 User=pi
 WorkingDirectory=/home/pi/james-final/server
 Environment=NODE_ENV=production
-# After power-on the screen comes first.
-ExecStartPre=/bin/sh /home/pi/james-final/scripts/wait-for-screen.sh 60
 # Of its own, so that nothing the cloud does can disturb a pour.
 ExecStart=/usr/local/bin/node --max-old-space-size=64 james-sync.js --daemon
 Restart=always

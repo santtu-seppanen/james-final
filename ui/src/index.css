@@ -1002,6 +1002,14 @@ img {
   flex-wrap: nowrap;
 }
 
+/* In the margin left of the buttons, so nothing moves when it comes or goes. */
+.home__offline {
+  position: absolute;
+  left: 10px;
+  top: 32px;
+  color: var(--warn);
+}
+
 .home__top .pill {
   min-height: 56px;
   padding: 0 14px;
