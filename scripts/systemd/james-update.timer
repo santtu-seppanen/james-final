@@ -1,0 +1,10 @@
+[Unit]
+Description=James system updates, every week
+
+[Timer]
+OnCalendar=Tue 05:00
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

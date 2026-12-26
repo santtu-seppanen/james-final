@@ -1,0 +1,6 @@
+.DS_Store
+__pycache__
+*.sw[a-p]
+deploy.log
+server/james.js
+server/james-sync.js
