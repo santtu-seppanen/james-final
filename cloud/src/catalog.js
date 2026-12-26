@@ -30,7 +30,7 @@ export const DRINKS = {
   margarita: drink('Margarita', 'Salt rim and lime', {tequila: 100, limejuice: 25, syrup: 25}),
   paloma: drink('Paloma', 'Grapefruit slice', {tequila: 50, limejuice: 25}, {'grapefruit soda': 120}),
   tequilasunrise: drink('Tequila Sunrise', 'Orange slice and a cherry', {tequila: 50, orangejuice: 100, cranberry: 50}),
-  baybreeze: drink('Bay Breeze', 'Pineapple or lime', {vodka: 50, cranberry: 100, pineapplejuice: 50}),
+  baybreeze: drink('Bay Breeze', 'Pineapple wedge', {vodka: 50, cranberry: 100, pineapplejuice: 50}),
   rumpunch: drink('Rum Punch', 'Orange slice', {rum: 50, pineapplejuice: 50, orangejuice: 50, cranberry: 50}),
   screwdriver: drink('Screwdriver', 'Orange slice', {vodka: 50, orangejuice: 100}),
   capecodder: drink('Cape Codder', 'Lime wedge', {vodka: 50, cranberry: 100}),

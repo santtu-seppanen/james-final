@@ -11,8 +11,6 @@
   'use strict';
 
   var API = '';
-  // As in shared/fizzy.js, for the common bottle names.
-  var FIZZY = /soda|tonic|sprite|cola|coke|lemonade|ginger ?(ale|beer)|sparkl|champagne|prosecco/i;
   var LOW_FILL = 0.2;
   var FAST_POLL_MS = 10000;
   var SLOW_POLL_MS = 30000;
@@ -442,15 +440,19 @@
 
   function shoppingText(profile) {
     var list = profile.shopping;
-    var lines = [profile.name + ' - ' + list.glasses + ' drinks'];
+    var lines = [profile.name + ' - ' + list.glasses + ' drinks', '', 'For James (' + list.bottles.length + ' bottles):'];
     list.bottles.forEach(function (b) {
-      lines.push('- ' + b.name + ': ' + (b.buy ? b.buy + ' × ' + b.packageMl + ' ml' : 'enough in the rack') + ' (needs ' + b.needMl + ' ml' + (b.haveMl ? ', rack has ' + b.haveMl + ' ml' : '') + ')');
+      lines.push('- ' + b.name + ': ' + b.buy + ' × ' + b.packageMl + ' ml (needs ' + b.needMl + ' ml' + (b.haveMl ? ', rack has ' + b.haveMl + ' ml' : '') + ')');
     });
+    if (list.mixers.length) lines.push('', 'Poured by hand:');
     list.mixers.forEach(function (m) {
-      lines.push('- ' + m.name + ' (by hand): ' + m.buy + ' × ' + m.packageMl + ' ml');
+      lines.push('- ' + m.name + ': ' + m.buy + ' × ' + m.packageMl + ' ml');
     });
-    lines.push('- ice: ' + list.iceKg + ' kg');
-    if (list.garnishes.length) lines.push('- garnish: ' + list.garnishes.join(', ').toLowerCase());
+    if (list.garnishes.length) lines.push('', 'Fruit and garnish:');
+    list.garnishes.forEach(function (g) {
+      lines.push('- ' + g.name + ': ' + g.buy + ' ' + g.unit);
+    });
+    lines.push('', 'Ice and other:', '- ice cubes: ' + list.iceKg + ' kg', '- straws: ' + list.glasses);
     return lines.join('\n');
   }
 
@@ -521,6 +523,13 @@
 
   // --- Bottles tab ---
 
+  // Always asked before a carbonated bottle goes in a slot; it is still allowed.
+  function confirmBottle(name) {
+    if (!new RegExp(state.schema.fizzy, 'i').test(name)) return true;
+    return confirm(name + ' is carbonated. The bottles hang upside down, so it can go flat, spray or leak through the pourer. ' +
+      'Better to pour it by hand.\n\nPut it in the rack anyway?');
+  }
+
   function renderBottles() {
     var draft = state.draft;
     var list = $('slot-list');
@@ -533,7 +542,14 @@
 
     draft.bottles.forEach(function (bottle, slot) {
       var live = device && device.bottles ? device.bottles[slot] : null;
-      var nameSelect = el('select', {onchange: function (e) { bottle.name = e.target.value; onDraftChange(); }});
+      var nameSelect = el('select', {onchange: function (e) {
+        if (!confirmBottle(e.target.value)) {
+          e.target.value = bottle.name;
+          return;
+        }
+        bottle.name = e.target.value;
+        onDraftChange();
+      }});
       var names = draft.availableBottles.slice();
       if (names.indexOf(bottle.name) === -1) names.unshift(bottle.name);
       names.forEach(function (n) { nameSelect.appendChild(el('option', {value: n, text: n})); });
@@ -578,7 +594,6 @@
       if (live && !liveSame) {
         meta.push(el('span', {text: 'On device now: ' + live.name}));
       }
-      if (FIZZY.test(bottle.name)) meta.push(el('span', {class: 'slot__tag', text: 'carbonated: James won\u2019t pour it upside down, take it out'}));
       if (levelPending) meta.push(el('span', {class: 'slot__tag', text: 'level applies at next check-in'}));
 
       list.appendChild(

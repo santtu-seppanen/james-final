@@ -16,6 +16,7 @@ import {getCurrent, getEffective, getBottleSetup, publish, setBottleSetup} from 
 import {partiesFrom, supplies} from '../parties.js';
 import {profilesFor} from '../profiles.js';
 import validate from '../../shared/config-validate.js';
+import fizzy from '../../shared/fizzy.js';
 import settingsSchema from '../../shared/settings-schema.js';
 
 const ONLINE_WINDOW_MS = 3 * 60 * 1000; // offline if no report in 3 min (device reports every ~1 min)
@@ -227,6 +228,7 @@ export function schema() {
     schemaVersion: validate.SCHEMA_VERSION,
     maxSlots: validate.MAX_SLOTS,
     servings: validate.SERVINGS,
+    fizzy: fizzy.source,
     maxCapacityMl: validate.MAX_CAPACITY_ML,
     settings: settingsSchema.SECTIONS,
     settingsDefaults: settingsSchema.defaults(),

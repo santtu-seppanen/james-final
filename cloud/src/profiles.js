@@ -11,8 +11,8 @@ export const PROFILES = [
     bottles: ['vodka', 'gin', 'cranberry', 'orangejuice', 'limejuice', 'syrup'],
     drinks: ['cosmopolitan', 'french75', 'mimosa', 'madras', 'gintonic']},
   {id: 'saunailta', name: 'Saunailta', description: 'Long, cold and easy to make with a towel on.',
-    bottles: ['vodka', 'gin', 'jaloviina', 'cranberry'],
-    drinks: ['lonkero', 'karpalolonkero', 'jallukola', 'jallujaffa', 'vodkabattery', 'capecodder']},
+    bottles: ['vodka', 'gin', 'jaloviina', 'cranberry', 'orangejuice', 'limejuice'],
+    drinks: ['lonkero', 'karpalolonkero', 'jallukola', 'jallujaffa', 'vodkabattery', 'screwdriver', 'moscowmule']},
   {id: 'pystypikkurilli', name: 'Pysty pikkurilli', description: 'Classics with a straight face and a raised little finger.',
     bottles: ['gin', 'rum', 'vodka', 'cranberry', 'limejuice', 'syrup'],
     drinks: ['gimlet', 'daiquiri', 'cosmopolitan', 'tomcollins', 'gintonic']},
@@ -40,11 +40,25 @@ const NEEDS_25 = new Set(['limejuice', 'syrup']);
 const JUICES = new Set(['cranberry', 'orangejuice', 'pineapplejuice', 'applejuice']);
 const packageMl = (name) => PACKAGE_ML[name] ?? 700;
 
+// Fruit and the like, found in the drinks' garnish texts: how many garnished
+// glasses one bought piece is enough for.
+const GARNISHES = [
+  {name: 'limes', match: /\blime\b/i, glasses: 8, unit: 'pcs'},
+  {name: 'lemons', match: /\blemon\b/i, glasses: 8, unit: 'pcs'},
+  {name: 'oranges', match: /\borange\b/i, glasses: 8, unit: 'pcs'},
+  {name: 'grapefruits', match: /\bgrapefruit\b/i, glasses: 10, unit: 'pcs'},
+  {name: 'apples', match: /\bapple\b/i, glasses: 10, unit: 'pcs'},
+  {name: 'pineapple', match: /\bpineapple\b/i, glasses: 30, unit: 'pcs'},
+  {name: 'mint', match: /\bmint\b/i, glasses: 10, unit: 'bunches'},
+  {name: 'cocktail cherries', match: /\bcherry\b/i, glasses: 30, unit: 'jars'},
+  {name: 'salt for the rim', match: /\bsalt\b/i, glasses: 100, unit: 'packs'},
+];
+
 // Which slot gets what. The pour size is that of the optic in the slot, so it
 // stays where it is unless a bottle can't do without another. A bottle already
 // in the rack keeps its slot.
 export function arrange(wanted, current) {
-  const slots = Array.from({length: current.length || MAX_SLOTS}, (_, i) => ({
+  const slots = Array.from({length: MAX_SLOTS}, (_, i) => ({
     now: current[i] ?? null,
     serving: Number(current[i]?.serving) || 50,
     name: null,
@@ -99,7 +113,10 @@ export function shoppingList(drinks, glasses, levels = {}) {
     const size = MIXER_ML[name] ?? MIXER_ML.default;
     return {name, needMl: Math.ceil(ml), packageMl: size, buy: Math.ceil(ml / size)};
   });
-  const garnishes = [...new Set(drinks.map((d) => d.garnish).filter(Boolean))];
+  const garnishes = GARNISHES.flatMap(({name, match, glasses: each, unit}) => {
+    const using = drinks.filter((d) => match.test(d.garnish ?? '')).length;
+    return using ? [{name, unit, buy: Math.ceil((glasses * using) / drinks.length / each)}] : [];
+  });
   return {glasses, bottles, mixers, garnishes, iceKg: Math.ceil((glasses * 150) / 1000)};
 }
 

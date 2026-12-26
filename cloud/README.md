@@ -51,9 +51,13 @@ evening's theme: what goes in the six slots and which drinks of
 number of drinks, less what the rack already holds, and "Use this profile" puts
 the bottles and drinks in the draft. Nothing changes until it is published.
 
-Bottles hang upside down in the optics, so nothing carbonated goes in them:
-the validator marks fizzy ingredients (`shared/fizzy.js`) `manual`, and the
-kiosk tells the guest what to add.
+A shopping list is always the six bottles for James, the mixers poured by
+hand, fruit and garnish, ice and straws.
+
+Bottles hang upside down in the optics, which holds carbonation badly: a fizzy
+ingredient (`shared/fizzy.js`) is poured by hand and the kiosk tells the guest
+what to add. The config UI asks for confirmation before a fizzy bottle goes in
+a slot; if it is there anyway, James pours it.
 
 A new drink: an entry in `src/catalog.js` and a picture with the same name
 (`ui/art/render_drinks.py`, which also makes the small copy in `public/drinks`).

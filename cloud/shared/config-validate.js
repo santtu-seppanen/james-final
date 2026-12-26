@@ -146,7 +146,7 @@ function validateRecipes(input, availableByKey, bottles, errors) {
         errors.push(iw + ': name required');
         return null;
       }
-      var manual = Boolean(ing.manual) || fizzy.isFizzy(ing.name);
+      var manual = Boolean(ing.manual) || (fizzy.isFizzy(ing.name) && !loadedByKey[bottleKey(ing.name)]);
       var key = bottleKey(ing.name);
       var name = ing.name.trim();
       if (!manual) {

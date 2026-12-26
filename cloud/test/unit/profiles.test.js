@@ -16,7 +16,13 @@ test('every drink has a picture, on the kiosk and in the config UI', () => {
   }
 });
 
-test('nothing fizzy is poured by the machine', () => {
+test('a fizzy bottle put in the rack anyway is poured by James', () => {
+  const ingredients = [{name: 'gin', serving: 50}, {name: 'tonic', serving: 150, manual: true}];
+  assert.equal(fizzy.inRack(ingredients, [{name: 'tonic'}])[1].manual, undefined);
+  assert.equal(fizzy.inRack(ingredients, [{name: 'gin'}])[1].manual, true);
+});
+
+test('the ready-made drinks expect fizzy mixers by hand', () => {
   for (const d of Object.values(DRINKS)) {
     for (const ing of d.ingredients) assert.equal(Boolean(ing.manual), fizzy.isFizzy(ing.name), `${d.friendlyname}: ${ing.name}`);
   }
@@ -33,7 +39,14 @@ test('every profile gives a valid config, on any pour sizes, with all its drinks
       }
     }
   }
-  assert.ok(PROFILES.every((p) => p.bottles.length <= 6));
+});
+
+test('a shopping list always has six bottles for James, and the fruit', () => {
+  for (const p of profilesFor({bottles: [], recipes: {}, availableBottles: []}, {}, 30)) {
+    assert.equal(p.shopping.bottles.length, 6, p.id);
+    assert.ok(p.shopping.garnishes.length, p.id);
+  }
+  assert.ok(PROFILES.every((p) => p.bottles.length === 6));
 });
 
 test('a bottle already in the rack keeps its slot, and pourers only change when they must', () => {
