@@ -59,6 +59,15 @@ ingredient (`shared/fizzy.js`) is poured by hand and the kiosk tells the guest
 what to add. The config UI asks for confirmation before a fizzy bottle goes in
 a slot; if it is there anyway, James pours it.
 
+New profiles are made with AI on the same tab: a few words about the evening,
+and Claude (`src/ai-profile.js`, Claude Sonnet 5.6, or the Worker variable
+`ANTHROPIC_MODEL`) suggests six bottles and the drinks. "Add to list" keeps it
+(D1 `custom_profiles`). It needs the Worker secret, set once:
+
+```sh
+wrangler secret put ANTHROPIC_API_KEY
+```
+
 A new drink: an entry in `src/catalog.js` and a picture with the same name
 (`ui/art/render_drinks.py`, which also makes the small copy in `public/drinks`).
 

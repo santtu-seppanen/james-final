@@ -81,6 +81,11 @@
             <h2>What kind of evening?</h2>
             <p class="notice">Pick a profile to see what goes in the rack and what to buy. Carbonated mixers can't go in the upside-down bottles: they are poured by hand, and James says when.</p>
             <label class="inline-form">Drinks to serve <input type="number" id="profile-glasses" min="1" max="500" step="1" value="30" /></label>
+            <form id="invent-form" class="inline-form">
+              <input type="text" id="invent-wish" maxlength="500" placeholder="New list with AI: describe the evening, e.g. crayfish party for 20" aria-label="Describe the evening" required />
+              <button type="submit" class="btn btn--ghost" id="invent-button">Invent a list</button>
+            </form>
+            <p id="invent-status" class="notice" role="status" hidden></p>
             <div id="profile-list" class="recipe-grid"></div>
           </div>
           <div id="profile-detail" class="panel" hidden></div>

@@ -36,7 +36,7 @@ export const PROFILES = [
 // How the things are sold. Everything not listed is a 700 ml spirit.
 const PACKAGE_ML = {cranberry: 1000, orangejuice: 1000, pineapplejuice: 1000, applejuice: 1000, limejuice: 500, syrup: 500};
 const MIXER_ML = {'sparkling wine': 750, 'ginger beer': 330, default: 1500};
-const NEEDS_25 = new Set(['limejuice', 'syrup']);
+export const NEEDS_25 = new Set(['limejuice', 'syrup']);
 const JUICES = new Set(['cranberry', 'orangejuice', 'pineapplejuice', 'applejuice']);
 const packageMl = (name) => PACKAGE_ML[name] ?? 700;
 
@@ -120,25 +120,37 @@ export function shoppingList(drinks, glasses, levels = {}) {
   return {glasses, bottles, mixers, garnishes, iceKg: Math.ceil((glasses * 150) / 1000)};
 }
 
-// Everything the config UI needs to show and take into use each profile.
+// A saved or newly invented profile (ai-profile.js) in the shape of a built-in
+// one, with its recipes under ids of their own.
+export function customSpec(id, {name, description, bottles, drinks}) {
+  const recipes = Object.fromEntries(
+    drinks.map(({picture, ...d}, i) => [`${id}-${i + 1}`, {...d, imageUrl: picture}]),
+  );
+  return {id, name, description, bottles, recipes, custom: true};
+}
+
+// Everything the config UI needs to show and take into use a profile.
 // `config` is the current one (bottles included), `levels` the device's.
-export function profilesFor(config, levels, glasses) {
-  return PROFILES.map((p) => {
-    const recipes = Object.fromEntries(p.drinks.map((id) => [id, DRINKS[id]]));
-    const {bottles, changes} = arrange(p.bottles, config?.bottles ?? []);
-    const available = [...(config?.availableBottles ?? [])];
-    for (const name of [...p.bottles, 'empty']) {
-      if (!available.some((n) => bottleKey(n) === bottleKey(name))) available.push(name);
-    }
-    return {
-      id: p.id,
-      name: p.name,
-      description: p.description,
-      bottles,
-      changes,
-      availableBottles: available,
-      recipes,
-      shopping: shoppingList(Object.values(recipes), glasses, levels),
-    };
-  });
+export function profileView(p, config, levels, glasses) {
+  const recipes = p.recipes ?? Object.fromEntries(p.drinks.map((id) => [id, DRINKS[id]]));
+  const {bottles, changes} = arrange(p.bottles, config?.bottles ?? []);
+  const available = [...(config?.availableBottles ?? [])];
+  for (const name of [...p.bottles, 'empty']) {
+    if (!available.some((n) => bottleKey(n) === bottleKey(name))) available.push(name);
+  }
+  return {
+    id: p.id,
+    name: p.name,
+    description: p.description,
+    custom: Boolean(p.custom),
+    bottles,
+    changes,
+    availableBottles: available,
+    recipes,
+    shopping: shoppingList(Object.values(recipes), glasses, levels),
+  };
+}
+
+export function profilesFor(config, levels, glasses, custom = []) {
+  return [...PROFILES, ...custom].map((p) => profileView(p, config, levels, glasses));
 }

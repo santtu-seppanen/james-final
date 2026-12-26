@@ -245,3 +245,26 @@ test('drink profiles come with a shopping list, and can be published as they are
   assert.equal(saved.status, 201, JSON.stringify(saved.body));
   assert.equal((await device('GET', '/api/admin/profiles')).status, 401);
 });
+
+test('own profiles are added to the list and deleted from it', async () => {
+  const bottles = ['vodka', 'gin', 'rum', 'cranberry', 'limejuice', 'syrup'];
+  const profile = {
+    name: 'Own',
+    bottles,
+    drinks: [['vodka', 'cranberry'], ['gin', 'limejuice'], ['rum', 'syrup']].map((names, i) => ({
+      friendlyname: `Drink ${i}`,
+      picture: 'gimlet',
+      ingredients: names.map((name) => ({name, serving: 50})),
+    })),
+  };
+  assert.equal((await admin('POST', '/api/admin/profiles', {profile: {...profile, bottles: []}})).status, 400);
+  const added = await admin('POST', '/api/admin/profiles', {profile});
+  assert.equal(added.status, 201, JSON.stringify(added.body));
+  const own = (await admin('GET', '/api/admin/profiles')).body.profiles.find((p) => p.id === added.body.id);
+  assert.equal(own.custom, true);
+  assert.equal(own.shopping.bottles.length, 6);
+  assert.equal((await admin('DELETE', `/api/admin/profiles/${added.body.id}`)).status, 200);
+  assert.ok(!(await admin('GET', '/api/admin/profiles')).body.profiles.some((p) => p.custom));
+  assert.equal((await admin('POST', '/api/admin/profiles/generate', {wish: 'party'})).status, 503);
+  assert.equal((await device('POST', '/api/admin/profiles/generate', {wish: 'party'})).status, 401);
+});

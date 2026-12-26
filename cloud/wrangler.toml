@@ -24,6 +24,7 @@ DEVICE_ID = "james"
 # Secrets - never in this file. Set with `wrangler secret put <NAME>`:
 #   DEVICE_TOKEN  - bearer token the Pi uses (server/.env JAMES_CLOUD_DEVICE_TOKEN)
 #   ADMIN_TOKEN   - bearer token typed into the config UI
+#   ANTHROPIC_API_KEY - for new drink profiles by AI (optional; src/ai-profile.js)
 # For local dev, put them in .dev.vars (gitignored, see .dev.vars.example).
 
 [observability]

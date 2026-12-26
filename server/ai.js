@@ -4,42 +4,33 @@
 // tops the glass up by hand.
 var isFizzy = require('../cloud/shared/fizzy.js').isFizzy;
 var ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
-var MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5';
+var MODEL = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-6';
 
-var PROPOSE_DRINK_TOOL = {
-  name: 'propose_drink',
-  description:
-    'Propose one new cocktail recipe that can actually be poured right now, using only the listed bottles.',
-  input_schema: {
-    type: 'object',
-    properties: {
-      friendlyname: {
-        type: 'string',
-        description: 'A short, fun name for the drink.',
-      },
-      ingredients: {
-        type: 'array',
-        minItems: 2,
-        maxItems: 5,
-        items: {
-          type: 'object',
-          properties: {
-            name: {type: 'string', description: 'Must exactly match one of the given bottle names, unless it is a fizzy mixer added by hand.'},
-            serving: {
-              type: 'integer',
-              description:
-                "Total ml of this ingredient - for a bottle, a positive multiple of that bottle's own serving size; for a fizzy mixer, any multiple of 10.",
-            },
-            manual: {
-              type: 'boolean',
-              description: 'true for a fizzy mixer (soda, tonic, cola, lemonade...) that the guest pours by hand.',
-            },
+// The shape the answer must have (structured outputs).
+var DRINK_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['friendlyname', 'ingredients'],
+  properties: {
+    friendlyname: {type: 'string', description: 'A short, fun name for the drink.'},
+    ingredients: {
+      type: 'array',
+      description: '2-5 ingredients.',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name', 'serving', 'manual'],
+        properties: {
+          name: {type: 'string', description: 'Must exactly match one of the given bottle names, unless it is a fizzy mixer added by hand.'},
+          serving: {
+            type: 'integer',
+            description:
+              "Total ml of this ingredient - for a bottle, a positive multiple of that bottle's own serving size; for a fizzy mixer, any multiple of 10.",
           },
-          required: ['name', 'serving'],
+          manual: {type: 'boolean', description: 'true for a fizzy mixer (soda, tonic, cola, lemonade...) that the guest pours by hand.'},
         },
       },
     },
-    required: ['friendlyname', 'ingredients'],
   },
 };
 
@@ -94,7 +85,7 @@ function buildPrompt(bottles, existingNames, rand) {
       existingNames.join(', ') + '.';
   }
 
-  return prompt + ' Use the propose_drink tool to answer - no other text.';
+  return prompt;
 }
 
 function validateRecipe(recipe, bottlesByName) {
@@ -167,21 +158,25 @@ function generateDrink(allBottles, existingNames) {
     bottlesByName[String(b.name).toUpperCase()] = b;
   });
 
-  return fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-api-key': ANTHROPIC_API_KEY,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: MODEL,
-      max_tokens: 512,
-      tools: [PROPOSE_DRINK_TOOL],
-      tool_choice: {type: 'tool', name: 'propose_drink'},
-      messages: [{role: 'user', content: buildPrompt(bottles, existingNames)}],
-    }),
-  })
+  var headers = {
+    'content-type': 'application/json',
+    'x-api-key': ANTHROPIC_API_KEY,
+    'anthropic-version': '2023-06-01',
+  };
+  var request = {
+    model: MODEL,
+    // Thinking counts towards this too.
+    max_tokens: 4000,
+    output_config: {effort: 'low', format: {type: 'json_schema', schema: DRINK_SCHEMA}},
+    messages: [{role: 'user', content: buildPrompt(bottles, existingNames)}],
+  };
+  // Should a safety classifier decline, the API answers with another model.
+  if (MODEL === 'claude-sonnet-5-6') {
+    headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
+    request.fallbacks = 'default';
+  }
+
+  return fetch('https://api.anthropic.com/v1/messages', {method: 'POST', headers: headers, body: JSON.stringify(request)})
     .then(function (response) {
       if (!response.ok) {
         return response.text().then(function (text) {
@@ -191,15 +186,15 @@ function generateDrink(allBottles, existingNames) {
       return response.json();
     })
     .then(function (data) {
-      var toolUse = (data.content || []).filter(function (block) {
-        return block.type === 'tool_use' && block.name === 'propose_drink';
-      })[0];
+      var answer = (data.content || []).filter(function (block) {
+        return block.type === 'text';
+      }).pop();
 
-      if (!toolUse) {
-        throw new Error('Model did not return a propose_drink tool call');
+      if (data.stop_reason !== 'end_turn' || !answer) {
+        throw new Error('Model did not return a drink (' + data.stop_reason + ')');
       }
 
-      var recipe = toolUse.input;
+      var recipe = JSON.parse(answer.text);
       (recipe.ingredients || []).forEach(function (ing) {
         if (isFizzy(ing.name)) ing.manual = true;
       });

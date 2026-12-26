@@ -35,6 +35,7 @@
     trends: null,
     profiles: null,
     profileId: null,
+    invented: null, // {draft, profile}: an AI list not yet added
     tab: 'home',
     publishing: false,
   };
@@ -468,10 +469,68 @@
     showNotice(profile.name + ' is in the draft. Publish to send it to James, then fill the rack.');
   }
 
+  function inventStatus(message, isError) {
+    var node = $('invent-status');
+    node.textContent = message || '';
+    node.className = 'notice' + (isError ? ' notice--error' : '');
+    node.hidden = !message;
+  }
+
+  function invent(event) {
+    event.preventDefault();
+    var wish = $('invent-wish').value.trim();
+    if (!wish) return;
+    $('invent-button').disabled = true;
+    inventStatus('James is planning the evening…');
+    api('POST', '/api/admin/profiles/generate', {wish: wish, glasses: Number($('profile-glasses').value) || 30})
+      .then(function (result) {
+        state.invented = result;
+        state.profileId = result.profile.id;
+        inventStatus('');
+        renderProfiles();
+        $('profile-detail').scrollIntoView({behavior: 'smooth'});
+      })
+      .catch(function (e) {
+        if (e.message !== 'unauthorized') inventStatus(e.message, true);
+      })
+      .then(function () { $('invent-button').disabled = false; });
+  }
+
+  function abandonInvented() {
+    state.invented = null;
+    state.profileId = null;
+    renderProfiles();
+  }
+
+  function addInvented() {
+    api('POST', '/api/admin/profiles', {profile: state.invented.draft})
+      .then(function (result) {
+        state.invented = null;
+        state.profileId = result.id;
+        return loadProfiles();
+      })
+      .catch(function (e) {
+        if (e.message !== 'unauthorized') inventStatus(e.message, true);
+      });
+  }
+
+  function removeProfile(profile) {
+    if (!confirm('Delete the list "' + profile.name + '"? This cannot be undone.')) return;
+    api('DELETE', '/api/admin/profiles/' + profile.id)
+      .then(function () {
+        state.profileId = null;
+        return loadProfiles();
+      })
+      .catch(function (e) {
+        if (e.message !== 'unauthorized') inventStatus(e.message, true);
+      });
+  }
+
   function renderProfiles() {
     var list = $('profile-list');
     list.innerHTML = '';
-    var profiles = state.profiles ? state.profiles.profiles : [];
+    var profiles = state.profiles ? state.profiles.profiles.slice() : [];
+    if (state.invented) profiles.push(state.invented.profile);
     profiles.forEach(function (p) {
       list.appendChild(
         el('button', {type: 'button', class: 'recipe-card profile-card' + (p.id === state.profileId ? ' profile-card--on' : ''), 'aria-pressed': p.id === state.profileId ? 'true' : 'false', onclick: function () {
@@ -480,7 +539,7 @@
         }}, [
           el('span', {class: 'recipe-card__name', text: p.name}),
           el('span', {class: 'recipe-card__id', text: p.description}),
-          el('span', {class: 'profile-card__drinks'}, Object.keys(p.recipes).map(thumbnail)),
+          el('span', {class: 'profile-card__drinks'}, Object.keys(p.recipes).map(function (id) { return thumbnail(p.recipes[id].imageUrl); })),
         ])
       );
     });
@@ -497,7 +556,13 @@
     [
       el('div', {class: 'panel-heading'}, [
         el('h2', {text: profile.name}),
-        el('span', {class: 'panel-actions'}, [copy, button('Use this profile', function () { useProfile(profile); }, '')]),
+        el('span', {class: 'panel-actions'}, [
+          copy,
+          profile.id === 'new' ? button('Add to list', addInvented) : null,
+          profile.id === 'new' ? button('Abandon', abandonInvented) : null,
+          profile.custom && profile.id !== 'new' ? button('Delete', function () { removeProfile(profile); }, 'btn--danger btn--small') : null,
+          profile.id === 'new' ? null : button('Use this profile', function () { useProfile(profile); }, ''),
+        ]),
       ]),
       el('h3', {text: 'Shopping list'}),
       el('pre', {class: 'shopping', text: text}),
@@ -510,7 +575,7 @@
       el('div', {class: 'recipe-grid'}, Object.keys(profile.recipes).map(function (id) {
         var r = profile.recipes[id];
         return el('div', {class: 'recipe-card'}, [
-          thumbnail(id),
+          thumbnail(r.imageUrl),
           el('div', {class: 'recipe-card__name', text: r.friendlyname}),
           el('ul', {class: 'recipe-card__ingredients'}, r.ingredients.map(function (i) {
             return el('li', {text: i.name + ' ' + i.serving + ' ml' + (i.manual ? ' (by hand)' : '')});
@@ -915,6 +980,7 @@
 
 
   $('profile-glasses').addEventListener('change', loadProfiles);
+  $('invent-form').addEventListener('submit', invent);
   $('add-slot').addEventListener('click', function () {
     var name = state.draft.availableBottles.indexOf('empty') !== -1 ? 'empty' : state.draft.availableBottles[0];
     state.draft.bottles.push({name: name, serving: 50, capacity: 1000});

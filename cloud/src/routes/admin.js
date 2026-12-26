@@ -9,12 +9,15 @@
 //   GET  /api/admin/stats?hours=              pours, per-recipe/per-bottle totals, history
 //   GET  /api/admin/trends                    party by party (src/parties.js), and supplies for the next
 //   GET  /api/admin/profiles?glasses=         drink profiles (src/profiles.js) and their shopping lists
+//   POST /api/admin/profiles/generate           {wish, glasses} -> a new one by AI (src/ai-profile.js)
+//   POST /api/admin/profiles                    {profile} -> keep it; DELETE /api/admin/profiles/<id>
 //   GET  /api/admin/schema                    settings schema + validation constants
 
 import {json, error, readJson, HttpError, authorOf} from '../http.js';
 import {getCurrent, getEffective, getBottleSetup, publish, setBottleSetup} from '../config-store.js';
 import {partiesFrom, supplies} from '../parties.js';
-import {profilesFor} from '../profiles.js';
+import {customSpec, profilesFor, profileView} from '../profiles.js';
+import {AiError, allowedBottles, inventProfile, parseProfile} from '../ai-profile.js';
 import validate from '../../shared/config-validate.js';
 import fizzy from '../../shared/fizzy.js';
 import settingsSchema from '../../shared/settings-schema.js';
@@ -210,8 +213,12 @@ export async function trends(request, env) {
   return json({serverTime: new Date().toISOString(), parties, supplies: supplies(parties, parseJsonColumn(row?.bottles_json, []))});
 }
 
-export async function profiles(request, env) {
-  const glasses = Math.min(500, Math.max(1, Math.round(Number(new URL(request.url).searchParams.get('glasses')) || 30)));
+const MAX_CUSTOM_PROFILES = 30;
+
+// What a profile is worked out against: the current config and what the
+// device says is left in the bottles.
+async function profileContext(env, glassesParam) {
+  const glasses = Math.min(500, Math.max(1, Math.round(Number(glassesParam) || 30)));
   const [current, row] = await Promise.all([
     getEffective(env.DB, env.DEVICE_ID),
     env.DB.prepare('SELECT bottles_json FROM device_state WHERE device_id = ?').bind(env.DEVICE_ID).first(),
@@ -220,7 +227,57 @@ export async function profiles(request, env) {
   for (const b of parseJsonColumn(row?.bottles_json, [])) {
     if (b?.name && b.name !== 'empty') levels[b.name] = (levels[b.name] || 0) + (Number(b.capacityMl) || 0);
   }
-  return json({glasses, profiles: profilesFor(current?.config, levels, glasses)});
+  return {config: current?.config, levels, glasses};
+}
+
+async function customProfiles(env) {
+  const rows = await env.DB.prepare('SELECT id, body_json FROM custom_profiles WHERE device_id = ? ORDER BY created_at').bind(env.DEVICE_ID).all();
+  return (rows.results ?? []).map((r) => customSpec(r.id, JSON.parse(r.body_json)));
+}
+
+export async function profiles(request, env) {
+  const [{config, levels, glasses}, custom] = await Promise.all([
+    profileContext(env, new URL(request.url).searchParams.get('glasses')),
+    customProfiles(env),
+  ]);
+  return json({glasses, ai: Boolean(env.ANTHROPIC_API_KEY), profiles: profilesFor(config, levels, glasses, custom)});
+}
+
+// {wish, glasses} -> a new profile to look at; nothing is saved yet.
+export async function inventProfileRoute(request, env) {
+  const body = await readJson(request);
+  const wish = typeof body?.wish === 'string' ? body.wish.trim().slice(0, 500) : '';
+  if (!wish) return error('describe the evening first', 400);
+  if (!env.ANTHROPIC_API_KEY) return error('the Worker has no ANTHROPIC_API_KEY secret, so there is no AI here yet', 503);
+  const {config, levels, glasses} = await profileContext(env, body.glasses);
+  let draft;
+  try {
+    draft = await inventProfile(wish, config?.availableBottles, env);
+  } catch (e) {
+    if (e instanceof AiError) return error(`Couldn't make a list: ${e.message}`, 502);
+    throw e;
+  }
+  return json({draft, profile: profileView(customSpec('new', draft), config, levels, glasses)});
+}
+
+// {profile: <draft>} -> kept on the list.
+export async function addProfile(request, env) {
+  const body = await readJson(request);
+  const current = await getEffective(env.DB, env.DEVICE_ID);
+  const result = parseProfile(body?.profile, allowedBottles(current?.config.availableBottles));
+  if (result.error) return error(`invalid profile: ${result.error}`, 400);
+  const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM custom_profiles WHERE device_id = ?').bind(env.DEVICE_ID).first();
+  if (count.n >= MAX_CUSTOM_PROFILES) return error('the list is full: delete a profile first', 409);
+  const id = `own-${Date.now().toString(36)}`;
+  await env.DB.prepare('INSERT INTO custom_profiles (device_id, id, body_json, created_at) VALUES (?, ?, ?, ?)')
+    .bind(env.DEVICE_ID, id, JSON.stringify(result.profile), new Date().toISOString())
+    .run();
+  return json({id}, 201);
+}
+
+export async function deleteProfile(request, env, id) {
+  await env.DB.prepare('DELETE FROM custom_profiles WHERE device_id = ? AND id = ?').bind(env.DEVICE_ID, id).run();
+  return json({ok: true});
 }
 
 export function schema() {

@@ -234,3 +234,5 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; }
 .shopping { white-space: pre-wrap; font: inherit; font-size: 14px; }
 #profile-list { margin-top: 12px; }
 #profile-glasses { flex: 0 0 90px; width: 90px; }
+#invent-form { margin-top: 12px; }
+#invent-wish { flex: 1; min-width: 0; }

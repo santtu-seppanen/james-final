@@ -18,6 +18,9 @@ const ADMIN_ROUTES = [
   ['GET', /^\/api\/admin\/stats$/, admin.stats],
   ['GET', /^\/api\/admin\/trends$/, admin.trends],
   ['GET', /^\/api\/admin\/profiles$/, admin.profiles],
+  ['POST', /^\/api\/admin\/profiles\/generate$/, admin.inventProfileRoute],
+  ['POST', /^\/api\/admin\/profiles$/, admin.addProfile],
+  ['DELETE', /^\/api\/admin\/profiles\/(own-[a-z0-9]+)$/, admin.deleteProfile],
   ['GET', /^\/api\/admin\/schema$/, admin.schema],
 ];
 
