@@ -26,27 +26,29 @@ function sameBottle(bottleName, ingredientName) {
 }
 
 // The same bottle may be in several slots. Returns [{slot, ml}] that add up to
-// `ml`, or null if they don't hold that much between them. One slot does it all
-// if it can - preferably one whose pour size fits; otherwise they share it, in
-// whole servings.
+// `ml`, or null if they can't give that. One slot does it all if it can;
+// otherwise they share it, in whole servings. A 50 ml measure can't give 25
+// (the other way round just pours twice).
 function sources(name, ml, bottles) {
   var mine = [];
   (bottles || []).forEach(function (bottle, slot) {
     if (sameBottle(bottle.name, name)) mine.push({slot: slot, left: Number(bottle.capacity), unit: Number(bottle.serving)});
   });
+  // (An odd amount, only ever a mixer's, is poured as near as the optic goes.)
   var enough = mine.filter(function (m) {
-    return !(ml > m.left);
+    return !(ml > m.left) && (ml % 25 !== 0 || ml % m.unit === 0);
   });
-  if (enough.length) {
-    var even = enough.filter(function (m) {
-      return ml % m.unit === 0;
-    });
-    return [{slot: (even[0] || enough[0]).slot, ml: ml}];
-  }
+  // The bigger measure is quicker; 25s are the fallback for a 50 ml amount.
+  var bigFirst = function (a, b) {
+    return b.unit - a.unit || a.slot - b.slot;
+  };
+  if (enough.length) return [{slot: enough.sort(bigFirst)[0].slot, ml: ml}];
   var parts = [];
   var remaining = ml;
+  // Bigger measures first, so that what is left over fits a smaller one.
+  mine.sort(bigFirst);
   mine.forEach(function (m) {
-    var take = Math.min(remaining, Math.floor(m.left / m.unit) * m.unit);
+    var take = Math.floor(Math.min(remaining, m.left) / m.unit) * m.unit;
     if (take > 0) {
       parts.push({slot: m.slot, ml: take});
       remaining -= take;

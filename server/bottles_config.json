@@ -25,14 +25,14 @@
   },
   {
     "name": "empty",
-    "serving": 50,
-    "capacity": 1000,
-    "originalCapacity": 1000
+    "serving": 25,
+    "capacity": 0,
+    "originalCapacity": 0
   },
   {
-    "name": "tonic",
-    "serving": 50,
-    "capacity": 500,
-    "originalCapacity": 500
+    "name": "empty",
+    "serving": 25,
+    "capacity": 0,
+    "originalCapacity": 0
   }
 ]

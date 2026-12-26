@@ -76,3 +76,13 @@ describe('the same bottle in two slots', () => {
     expect(pourProblem(drink, rack(60, 40))).toMatch('not enough left');
   });
 });
+
+describe('measures', () => {
+  it('never gives 25 ml from a 50 ml measure, but twice 25 for 50', () => {
+    const rack = [{name: 'syrup', serving: 50, capacity: 500}];
+    expect(pourProblem([{name: 'syrup', serving: 25}], rack)).not.toBeNull();
+    expect(planPour([{name: 'cranberry', serving: 50}], [{name: 'cranberry', serving: 25, capacity: 500}]).steps[0].pours).toBe(2);
+    const both = [{name: 'vodka', serving: 25, capacity: 700}, {name: 'vodka', serving: 50, capacity: 700}];
+    expect(planPour([{name: 'vodka', serving: 50}], both).steps).toEqual([{slot: 1, pours: 1, startSlot: 0}]);
+  });
+});
