@@ -68,6 +68,17 @@ and Claude (`src/ai-profile.js`, Claude Sonnet 5.6, or the Worker variable
 wrangler secret put ANTHROPIC_API_KEY
 ```
 
+**A list of your own** ("Make your own list") is put together drink by drink,
+from the ready-made ones or written in. The Worker (`src/own-list.js`) turns
+down what James can't make (a seventh bottle, cream or mint in a bottle, an
+amount the pourer can't measure, nothing to pour) and offers ways around it:
+pour an ingredient by hand, use a bottle already on the list (which gives
+another drink, ready-made or new), take another drink or drop one.
+
+**Deleting**: any list can be deleted. Own ones are gone for good; the
+ready-made ones are only hidden (D1 `hidden_profiles`) and come back with
+"Restore deleted lists".
+
 A new drink: an entry in `src/catalog.js` and a picture with the same name
 (`ui/art/render_drinks.py`, which also makes the small copy in `public/drinks`).
 
@@ -99,7 +110,11 @@ Admin (`Authorization: Bearer <ADMIN_TOKEN>`):
 | `PUT /api/admin/bottles` | `{bottles}` → replaces the bottle setup at once. One live row, edited in place. `PUT /api/admin/config` also saves the bottles it carries this way. |
 | `PUT /api/admin/config` | `{config, note?, baseVersion?}` → `201 {version, etag, config}` (`version` is a revision counter, not a history); `200 unchanged` if identical; `400 {errors[]}`; `409 {currentVersion}` if `baseVersion` is stale |
 | `GET /api/admin/stats?hours=` | pours, per-recipe totals, per-bottle counters, sampled history |
-| `GET /api/admin/profiles?glasses=` | drink profiles with the slot arrangement and shopping list |
+| `GET /api/admin/profiles?glasses=` | drink profiles with the slot arrangement and shopping list, and the ready-made drinks |
+| `POST /api/admin/profiles/check` | `{drinks, drink}` → `{ok, drink}` or `{ok: false, problem, suggestions[]}` |
+| `POST /api/admin/profiles` | `{profile}` (an AI draft) or `{own: {name, drinks}}` → kept on the list |
+| `DELETE /api/admin/profiles/<id>` | own list removed, ready-made one hidden |
+| `POST /api/admin/profiles/restore` | hidden ones come back |
 | `GET /api/admin/schema` | settings schema + validation constants (for the UI) |
 
 `GET /api/health` is public. Responses are `cache-control: no-store` and carry

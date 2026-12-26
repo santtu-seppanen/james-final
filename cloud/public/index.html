@@ -85,9 +85,42 @@
               <input type="text" id="invent-wish" maxlength="500" placeholder="New list with AI: describe the evening, e.g. crayfish party for 20" aria-label="Describe the evening" required />
               <button type="submit" class="btn btn--ghost" id="invent-button">Invent a list</button>
             </form>
+            <p class="panel-actions">
+              <button type="button" id="own-open" class="btn btn--ghost">Make your own list</button>
+              <button type="button" id="restore-profiles" class="btn btn--ghost" hidden>Restore deleted lists</button>
+            </p>
             <p id="invent-status" class="notice" role="status" hidden></p>
             <div id="profile-list" class="recipe-grid"></div>
           </div>
+          <div id="own-panel" class="panel" hidden>
+            <h2>Your own list</h2>
+            <label class="field">Name of the list <input type="text" id="own-name" maxlength="40" /></label>
+            <p class="notice" id="own-bottles"></p>
+            <ul id="own-drinks" class="plain-list"></ul>
+
+            <form id="own-ready" class="inline-form">
+              <select id="own-pick" aria-label="Ready-made drink"></select>
+              <button type="submit" class="btn btn--ghost">Add drink</button>
+            </form>
+
+            <h3>Or a drink of your own</h3>
+            <form id="own-custom">
+              <label class="field">Name of the drink <input type="text" id="own-drink-name" maxlength="60" required /></label>
+              <datalist id="own-names"></datalist>
+              <div id="own-rows"></div>
+              <span class="panel-actions">
+                <button type="button" id="own-row" class="btn btn--ghost btn--small">+ Ingredient</button>
+                <button type="submit" class="btn btn--ghost btn--small">Add this drink</button>
+              </span>
+            </form>
+
+            <div id="own-problem" class="banner banner--warning" role="alert" hidden></div>
+            <div class="dialog__buttons">
+              <button type="button" id="own-cancel" class="btn btn--ghost">Cancel</button>
+              <button type="button" id="own-save" class="btn" disabled>Save list</button>
+            </div>
+          </div>
+
           <div id="profile-detail" class="panel" hidden></div>
         </section>
 

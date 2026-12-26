@@ -10,13 +10,17 @@
 //   GET  /api/admin/trends                    party by party (src/parties.js), and supplies for the next
 //   GET  /api/admin/profiles?glasses=         drink profiles (src/profiles.js) and their shopping lists
 //   POST /api/admin/profiles/generate           {wish, glasses} -> a new one by AI (src/ai-profile.js)
-//   POST /api/admin/profiles                    {profile} -> keep it; DELETE /api/admin/profiles/<id>
+//   POST /api/admin/profiles/check              {drinks, drink} -> can it join a list of one's own (src/own-list.js)
+//   POST /api/admin/profiles                    {profile} or {own} -> keep it; DELETE /api/admin/profiles/<id>
+//   POST /api/admin/profiles/restore            the deleted ready-made ones come back
 //   GET  /api/admin/schema                    settings schema + validation constants
 
 import {json, error, readJson, HttpError, authorOf} from '../http.js';
 import {getCurrent, getEffective, getBottleSetup, publish, setBottleSetup} from '../config-store.js';
 import {partiesFrom, supplies} from '../parties.js';
-import {customSpec, profilesFor, profileView} from '../profiles.js';
+import {PROFILES, customSpec, profilesFor, profileView} from '../profiles.js';
+import {DRINKS} from '../catalog.js';
+import {checkDrink, parseOwnList} from '../own-list.js';
 import {AiError, allowedBottles, inventProfile, parseProfile} from '../ai-profile.js';
 import validate from '../../shared/config-validate.js';
 import fizzy from '../../shared/fizzy.js';
@@ -236,11 +240,27 @@ async function customProfiles(env) {
 }
 
 export async function profiles(request, env) {
-  const [{config, levels, glasses}, custom] = await Promise.all([
+  const [{config, levels, glasses}, custom, rows] = await Promise.all([
     profileContext(env, new URL(request.url).searchParams.get('glasses')),
     customProfiles(env),
+    env.DB.prepare('SELECT id FROM hidden_profiles WHERE device_id = ?').bind(env.DEVICE_ID).all(),
   ]);
-  return json({glasses, ai: Boolean(env.ANTHROPIC_API_KEY), profiles: profilesFor(config, levels, glasses, custom)});
+  const hidden = new Set((rows.results ?? []).map((r) => r.id));
+  const list = profilesFor(config, levels, glasses, custom).filter((p) => !hidden.has(p.id));
+  return json({glasses, ai: Boolean(env.ANTHROPIC_API_KEY), profiles: list, hidden: hidden.size, drinks: DRINKS});
+}
+
+// {drinks: [on the list], drink} -> {ok, drink} or {ok: false, problem, suggestions}.
+export async function checkDrinkRoute(request) {
+  const body = await readJson(request);
+  const drinks = Array.isArray(body?.drinks) ? body.drinks : [];
+  if (drinks.length && parseOwnList({name: 'draft', drinks}).error) return error('the list so far does not work', 400);
+  return json(checkDrink(drinks.length ? parseOwnList({name: 'draft', drinks}).profile.drinks : [], body?.drink));
+}
+
+export async function restoreProfiles(request, env) {
+  await env.DB.prepare('DELETE FROM hidden_profiles WHERE device_id = ?').bind(env.DEVICE_ID).run();
+  return json({ok: true});
 }
 
 // {wish, glasses} -> a new profile to look at; nothing is saved yet.
@@ -260,11 +280,11 @@ export async function inventProfileRoute(request, env) {
   return json({draft, profile: profileView(customSpec('new', draft), config, levels, glasses)});
 }
 
-// {profile: <draft>} -> kept on the list.
+// {profile: <AI draft>} or {own: <list made by hand>} -> kept on the list.
 export async function addProfile(request, env) {
   const body = await readJson(request);
   const current = await getEffective(env.DB, env.DEVICE_ID);
-  const result = parseProfile(body?.profile, allowedBottles(current?.config.availableBottles));
+  const result = body?.own ? parseOwnList(body.own) : parseProfile(body?.profile, allowedBottles(current?.config.availableBottles));
   if (result.error) return error(`invalid profile: ${result.error}`, 400);
   const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM custom_profiles WHERE device_id = ?').bind(env.DEVICE_ID).first();
   if (count.n >= MAX_CUSTOM_PROFILES) return error('the list is full: delete a profile first', 409);
@@ -276,7 +296,10 @@ export async function addProfile(request, env) {
 }
 
 export async function deleteProfile(request, env, id) {
-  await env.DB.prepare('DELETE FROM custom_profiles WHERE device_id = ? AND id = ?').bind(env.DEVICE_ID, id).run();
+  const sql = PROFILES.some((p) => p.id === id)
+    ? 'INSERT OR IGNORE INTO hidden_profiles (device_id, id) VALUES (?, ?)'
+    : 'DELETE FROM custom_profiles WHERE device_id = ? AND id = ?';
+  await env.DB.prepare(sql).bind(env.DEVICE_ID, id).run();
   return json({ok: true});
 }
 

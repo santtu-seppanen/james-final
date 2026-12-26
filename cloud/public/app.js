@@ -36,6 +36,7 @@
     profiles: null,
     profileId: null,
     invented: null, // {draft, profile}: an AI list not yet added
+    own: null, // {drinks: []}: a list being put together by hand
     tab: 'home',
     publishing: false,
   };
@@ -514,8 +515,147 @@
       });
   }
 
+  // --- A list of one's own (cloud/src/own-list.js says what James can make) ---
+
+  function ownRow() {
+    var name = el('input', {type: 'text', maxlength: 60, placeholder: 'ingredient', list: 'own-names', 'aria-label': 'Ingredient', required: true});
+    var ml = el('input', {type: 'number', min: 1, max: 500, step: 1, placeholder: 'ml', 'aria-label': 'Amount in ml', required: true});
+    var manual = el('input', {type: 'checkbox'});
+    var row = el('div', {class: 'inline-form own-row'}, [name, ml, el('label', {}, [manual, ' by hand'])]);
+    var remove = button('✕', function () { row.remove(); });
+    remove.setAttribute('aria-label', 'Remove ingredient');
+    row.appendChild(remove);
+    $('own-rows').appendChild(row);
+  }
+
+  function resetOwnForm() {
+    $('own-drink-name').value = '';
+    $('own-rows').innerHTML = '';
+    ownRow();
+    ownRow();
+  }
+
+  function openOwn() {
+    if (!state.profiles) return;
+    state.own = {drinks: []};
+    $('own-name').value = '';
+    var drinks = state.profiles.drinks;
+    var pick = $('own-pick');
+    pick.innerHTML = '';
+    var names = {};
+    Object.keys(drinks).sort(function (a, b) { return drinks[a].friendlyname.localeCompare(drinks[b].friendlyname); }).forEach(function (id) {
+      var d = drinks[id];
+      d.ingredients.forEach(function (i) { names[i.name] = true; });
+      pick.appendChild(el('option', {value: id, text: d.friendlyname + ' (' + d.ingredients.map(function (i) { return i.name; }).join(', ') + ')'}));
+    });
+    $('own-names').innerHTML = '';
+    Object.keys(names).sort().forEach(function (n) { $('own-names').appendChild(el('option', {value: n})); });
+    resetOwnForm();
+    $('own-panel').hidden = false;
+    renderOwn();
+    $('own-panel').scrollIntoView({behavior: 'smooth'});
+  }
+
+  function closeOwn() {
+    state.own = null;
+    $('own-panel').hidden = true;
+  }
+
+  function ownProblem(message, suggestions) {
+    var box = $('own-problem');
+    box.innerHTML = '';
+    box.hidden = !message;
+    if (!message) return;
+    box.appendChild(el('p', {text: message}));
+    if (suggestions && suggestions.length) {
+      box.appendChild(el('p', {text: 'To make it work with James:'}));
+      suggestions.forEach(function (s) {
+        box.appendChild(button(s.label, function () { addOwn(s.drink, s.remove); }));
+      });
+    }
+  }
+
+  function renderOwn() {
+    var list = $('own-drinks');
+    list.innerHTML = '';
+    var bottles = {};
+    state.own.drinks.forEach(function (d, i) {
+      d.ingredients.forEach(function (x) { if (!x.manual) bottles[x.name] = true; });
+      var remove = button('✕', function () {
+        state.own.drinks.splice(i, 1);
+        ownProblem('');
+        renderOwn();
+      });
+      remove.setAttribute('aria-label', 'Remove ' + d.friendlyname);
+      list.appendChild(el('li', {}, [
+        d.friendlyname + ': ' + d.ingredients.map(function (x) { return x.name + ' ' + x.serving + ' ml' + (x.manual ? ' (by hand)' : ''); }).join(', ') + ' ',
+        remove,
+      ]));
+    });
+    var names = Object.keys(bottles);
+    $('own-bottles').textContent = 'Bottles for James: ' + names.length + ' of ' + state.schema.maxSlots + (names.length ? ' (' + names.join(', ') + ')' : '');
+    $('own-save').disabled = !state.own.drinks.length;
+  }
+
+  // Adds the drink if James can make it; `remove` drops that drink first.
+  function addOwn(drink, remove, done) {
+    var own = state.own;
+    var drinks = own.drinks.filter(function (_, i) { return i !== remove; });
+    api('POST', '/api/admin/profiles/check', {drinks: drinks, drink: drink})
+      .then(function (result) {
+        if (state.own !== own) return;
+        if (!result.ok) {
+          ownProblem(result.problem, result.suggestions);
+          return;
+        }
+        own.drinks = drinks.concat([result.drink]);
+        ownProblem('');
+        renderOwn();
+        resetOwnForm();
+      })
+      .catch(function (e) {
+        if (e.message !== 'unauthorized') ownProblem(e.message);
+      });
+  }
+
+  function addOwnCustom(event) {
+    event.preventDefault();
+    var ingredients = Array.prototype.map.call(document.querySelectorAll('#own-rows .own-row'), function (row) {
+      var inputs = row.querySelectorAll('input');
+      return {name: inputs[0].value.trim(), serving: Number(inputs[1].value), manual: inputs[2].checked};
+    });
+    addOwn({friendlyname: $('own-drink-name').value.trim(), ingredients: ingredients});
+  }
+
+  function saveOwn() {
+    var name = $('own-name').value.trim();
+    if (!name) {
+      ownProblem('Give the list a name first.');
+      $('own-name').focus();
+      return;
+    }
+    api('POST', '/api/admin/profiles', {own: {name: name, drinks: state.own.drinks}})
+      .then(function (result) {
+        closeOwn();
+        state.profileId = result.id;
+        return loadProfiles();
+      })
+      .catch(function (e) {
+        if (e.message !== 'unauthorized') ownProblem(e.message);
+      });
+  }
+
+  function restoreProfiles() {
+    api('POST', '/api/admin/profiles/restore')
+      .then(loadProfiles)
+      .catch(function (e) {
+        if (e.message !== 'unauthorized') inventStatus(e.message, true);
+      });
+  }
+
   function removeProfile(profile) {
-    if (!confirm('Delete the list "' + profile.name + '"? This cannot be undone.')) return;
+    var after = profile.custom ? 'This cannot be undone.' : 'It can be brought back with "Restore deleted lists".';
+    if (!confirm('Delete the list "' + profile.name + '"? ' + after)) return;
     api('DELETE', '/api/admin/profiles/' + profile.id)
       .then(function () {
         state.profileId = null;
@@ -529,6 +669,7 @@
   function renderProfiles() {
     var list = $('profile-list');
     list.innerHTML = '';
+    $('restore-profiles').hidden = !(state.profiles && state.profiles.hidden);
     var profiles = state.profiles ? state.profiles.profiles.slice() : [];
     if (state.invented) profiles.push(state.invented.profile);
     profiles.forEach(function (p) {
@@ -560,7 +701,7 @@
           copy,
           profile.id === 'new' ? button('Add to list', addInvented) : null,
           profile.id === 'new' ? button('Abandon', abandonInvented) : null,
-          profile.custom && profile.id !== 'new' ? button('Delete', function () { removeProfile(profile); }, 'btn--danger btn--small') : null,
+          profile.id !== 'new' ? button('Delete', function () { removeProfile(profile); }, 'btn--danger btn--small') : null,
           profile.id === 'new' ? null : button('Use this profile', function () { useProfile(profile); }, ''),
         ]),
       ]),
@@ -981,6 +1122,18 @@
 
   $('profile-glasses').addEventListener('change', loadProfiles);
   $('invent-form').addEventListener('submit', invent);
+  $('own-open').addEventListener('click', openOwn);
+  $('own-cancel').addEventListener('click', closeOwn);
+  $('own-row').addEventListener('click', ownRow);
+  $('own-save').addEventListener('click', saveOwn);
+  $('own-custom').addEventListener('submit', addOwnCustom);
+  $('own-ready').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var id = $('own-pick').value;
+    var d = state.profiles.drinks[id];
+    addOwn({friendlyname: d.friendlyname, garnish: d.garnish, picture: id, ingredients: d.ingredients});
+  });
+  $('restore-profiles').addEventListener('click', restoreProfiles);
   $('add-slot').addEventListener('click', function () {
     var name = state.draft.availableBottles.indexOf('empty') !== -1 ? 'empty' : state.draft.availableBottles[0];
     state.draft.bottles.push({name: name, serving: 50, capacity: 1000});

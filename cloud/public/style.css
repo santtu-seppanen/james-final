@@ -233,6 +233,12 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; }
 .drink-thumb { width: 56px; height: 56px; }
 .shopping { white-space: pre-wrap; font: inherit; font-size: 14px; }
 #profile-list { margin-top: 12px; }
+.own-row { margin-bottom: 8px; align-items: center; }
+.own-row input[type='number'] { flex: 0 0 80px; min-width: 80px; }
+.own-row input[type='checkbox'] { flex: none; min-width: 0; }
+#own-ready select { flex: 1; min-width: 0; }
+#own-problem { margin-top: 12px; }
+#own-problem button { margin: 0 8px 8px 0; }
 #profile-glasses { flex: 0 0 90px; width: 90px; }
 #invent-form { margin-top: 12px; }
 #invent-wish { flex: 1; min-width: 0; }

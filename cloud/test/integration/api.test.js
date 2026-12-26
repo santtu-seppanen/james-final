@@ -268,3 +268,21 @@ test('own profiles are added to the list and deleted from it', async () => {
   assert.equal((await admin('POST', '/api/admin/profiles/generate', {wish: 'party'})).status, 503);
   assert.equal((await device('POST', '/api/admin/profiles/generate', {wish: 'party'})).status, 401);
 });
+
+test('a list made by hand is checked and kept, and any list can be deleted', async () => {
+  const drinks = [{friendlyname: 'Vodka OJ', ingredients: [{name: 'vodka', serving: 50}, {name: 'orangejuice', serving: 100}]}];
+  const bad = await admin('POST', '/api/admin/profiles/check', {drinks, drink: {friendlyname: 'Odd', ingredients: [{name: 'gin', serving: 40}]}});
+  assert.equal(bad.body.ok, false);
+  assert.ok(bad.body.suggestions.length);
+  const added = await admin('POST', '/api/admin/profiles', {own: {name: 'By hand', drinks}});
+  assert.equal(added.status, 201, JSON.stringify(added.body));
+  assert.equal((await admin('DELETE', `/api/admin/profiles/${added.body.id}`)).status, 200);
+
+  assert.equal((await admin('DELETE', '/api/admin/profiles/jetset')).status, 200);
+  let res = (await admin('GET', '/api/admin/profiles')).body;
+  assert.ok(!res.profiles.some((p) => p.id === 'jetset' || p.id === added.body.id));
+  assert.equal(res.hidden, 1);
+  assert.equal((await admin('POST', '/api/admin/profiles/restore')).status, 200);
+  res = (await admin('GET', '/api/admin/profiles')).body;
+  assert.ok(res.profiles.some((p) => p.id === 'jetset'));
+});
