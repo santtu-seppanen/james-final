@@ -153,7 +153,12 @@
               <h2>Recipes</h2>
               <span class="panel-actions"><button type="button" id="add-recipe" class="btn">Add drink</button></span>
             </div>
-            <div id="recipe-grid" class="recipe-grid"></div>
+            <p class="notice" id="recipe-count"></p>
+            <div class="inline-form">
+              <input type="text" id="recipe-search" placeholder="Search by drink or ingredient" aria-label="Search recipes" />
+              <label><input type="checkbox" id="recipe-only" /> Only what James can pour now</label>
+            </div>
+            <ul id="recipe-grid" class="recipe-list"></ul>
           </div>
         </section>
 

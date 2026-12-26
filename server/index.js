@@ -67,7 +67,7 @@ function load() {
 function menu() {
   const loaded = (ing) => ing.manual || bottles.some((b) => pourOrder.sameBottle(b.name, ing.name));
   const drinks = Object.entries(recipes)
-    .filter(([, recipe]) => recipe.ingredients.every(loaded))
+    .filter(([, recipe]) => recipe.ingredients.every(loaded) && pourOrder.measurable(recipe.ingredients, bottles))
     .map(([id, {friendlyname, ingredients, imageUrl, garnish, color}]) => ({name: id, friendlyname, ingredients, imageUrl, garnish, color}));
   return {drinks, bottles, online: network.isOnline()};
 }

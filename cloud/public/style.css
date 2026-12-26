@@ -244,3 +244,13 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; }
 #invent-wish { flex: 1; min-width: 0; }
 .own-extra { flex-wrap: wrap; }
 .own-extra[hidden] { display: none; }
+
+/* Recipes as a list */
+.recipe-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.recipe-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; }
+.recipe-row__text { min-width: 0; }
+.recipe-row__ingredients { color: var(--text-secondary); font-size: 13px; }
+.recipe-row--can { border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
+.recipe-row:not(.recipe-row--can) .recipe-row__text { opacity: 0.6; }
+.recipe-row__badge { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--accent); color: white; font-size: 12px; font-weight: 600; }
+#recipe-search { flex: 1; min-width: 0; }

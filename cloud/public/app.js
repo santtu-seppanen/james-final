@@ -245,8 +245,10 @@
       api('GET', '/api/admin/trends'),
     ])
       .then(function (results) {
+        var racked = state.draft && canonical(rackNow());
         state.overview = results[0];
         state.stats = results[1];
+        if (state.draft && canonical(rackNow()) !== racked) renderRecipes();
         var changed = canonical(results[2].parties) !== canonical(state.trends && state.trends.parties) || canonical(results[2].supplies) !== canonical(state.trends && state.trends.supplies);
         state.trends = results[2];
         renderStatus();
@@ -865,31 +867,79 @@
 
   // --- Recipes tab ---
 
-  function renderRecipes() {
-    var grid = $('recipe-grid');
-    grid.innerHTML = '';
-    var ids = Object.keys(state.draft.recipes).sort(function (a, b) {
-      return state.draft.recipes[a].friendlyname.localeCompare(state.draft.recipes[b].friendlyname);
+  // The rack as the machine has it: what it last reported, or the draft's
+  // before it has ever been heard from.
+  function rackNow() {
+    var live = state.overview && state.overview.device && state.overview.device.bottles;
+    if (live && live.length) {
+      return live.map(function (b) { return {name: b.name, serving: Number(b.servingMl), left: Number(b.capacityMl)}; });
+    }
+    return state.draft.bottles.map(function (b) {
+      return {name: b.name, serving: Number(b.serving), left: Number(b.level !== undefined ? b.level : b.capacity)};
     });
-    if (!ids.length) grid.innerHTML = '<p class="empty-state">No recipes yet.</p>';
-    var loaded = {};
-    state.draft.bottles.forEach(function (b) { loaded[bottleKey(b.name)] = true; });
+  }
 
-    ids.forEach(function (id) {
+  function sameName(a, b) {
+    return String(a).replace(/\s+/g, '').toUpperCase() === String(b).replace(/\s+/g, '').toUpperCase();
+  }
+
+  // Why the machine can't pour this right now: [] when it can. The same rules
+  // as the kiosk's menu (server/index.js, ui/src/drinkColor.ts).
+  function lacking(recipe, rack) {
+    var fizzy = new RegExp(state.schema.fizzy, 'i');
+    var lacks = [];
+    recipe.ingredients.forEach(function (i) {
+      var mine = rack.filter(function (b) { return sameName(b.name, i.name); });
+      // Fizzy comes from James only if its bottle is in the rack.
+      if (fizzy.test(i.name) ? !mine.length : i.manual) return;
+      var left = mine.reduce(function (sum, m) { return sum + m.left; }, 0);
+      if (!mine.length) lacks.push(i.name);
+      else if (left < i.serving) lacks.push(i.name + ' (not enough left)');
+      else if (i.serving % 25 === 0 && !mine.some(function (m) { return i.serving % m.serving === 0; })) lacks.push(i.name + ' (needs a 25 ml measure)');
+    });
+    // Nothing for James to pour is not a drink of his.
+    if (recipe.ingredients.every(function (i) { return i.manual; })) lacks.push('anything to pour');
+    return lacks;
+  }
+
+  function renderRecipes() {
+    var list = $('recipe-grid');
+    list.innerHTML = '';
+    var rack = rackNow();
+    var all = Object.keys(state.draft.recipes).map(function (id) {
       var recipe = state.draft.recipes[id];
-      var pourable = recipe.ingredients.every(function (i) { return i.manual || loaded[bottleKey(i.name)]; });
-      grid.appendChild(
-        el('div', {class: 'recipe-card'}, [
-          el('div', {class: 'recipe-card__name', text: recipe.friendlyname}),
-          el('div', {class: 'recipe-card__id', text: id + (pourable ? '' : ' · hidden on kiosk (bottle not loaded)')}),
-          el('ul', {class: 'recipe-card__ingredients'}, recipe.ingredients.map(function (i) {
-            return el('li', {text: i.name + ' ' + i.serving + ' ml' + (i.manual ? ' (by hand)' : '') + (i.wait ? ' · wait ' + i.wait : '')});
-          })),
+      return {id: id, recipe: recipe, lacks: lacking(recipe, rack)};
+    });
+    all.sort(function (a, b) {
+      return (a.lacks.length > 0) - (b.lacks.length > 0) || a.recipe.friendlyname.localeCompare(b.recipe.friendlyname);
+    });
+    var can = all.filter(function (r) { return !r.lacks.length; }).length;
+    $('recipe-count').textContent = 'James can pour ' + can + ' of ' + all.length + ' drinks now. The kiosk shows only those.';
+    var words = $('recipe-search').value.trim().toLowerCase();
+    var only = $('recipe-only').checked;
+    var shown = all.filter(function (r) {
+      if (only && r.lacks.length) return false;
+      var text = r.recipe.friendlyname + ' ' + r.recipe.ingredients.map(function (i) { return i.name; }).join(' ');
+      return text.toLowerCase().indexOf(words) !== -1;
+    });
+    if (!shown.length) list.appendChild(el('li', {class: 'empty-state', text: all.length ? 'No such drink.' : 'No recipes yet.'}));
+
+    shown.forEach(function (r) {
+      var recipe = r.recipe;
+      list.appendChild(
+        el('li', {class: 'recipe-row' + (r.lacks.length ? '' : ' recipe-row--can')}, [
+          el('div', {class: 'recipe-row__text'}, [
+            el('div', {class: 'recipe-card__name'}, [recipe.friendlyname, r.lacks.length ? null : el('span', {class: 'recipe-row__badge', text: 'Can pour now'})]),
+            el('div', {class: 'recipe-row__ingredients', text: recipe.ingredients.map(function (i) {
+              return i.name + ' ' + i.serving + ' ml' + (i.manual ? ' (by hand)' : '') + (i.wait ? ' · wait ' + i.wait : '');
+            }).join(', ')}),
+            r.lacks.length ? el('div', {class: 'recipe-card__id', text: 'Missing: ' + r.lacks.join(', ')}) : null,
+          ]),
           el('div', {class: 'recipe-card__actions'}, [
-            button('Edit', function () { openRecipeDialog(id); }),
+            button('Edit', function () { openRecipeDialog(r.id); }),
             button('Delete', function () {
               if (!confirm('Delete "' + recipe.friendlyname + '" from the draft?')) return;
-              delete state.draft.recipes[id];
+              delete state.draft.recipes[r.id];
               onDraftChange();
             }, 'btn--danger btn--small'),
           ]),
@@ -969,7 +1019,7 @@
       if (!name) problem = 'Manual ingredients need a name';
       if (!serving) problem = name + ': amount required';
       var bottle = state.draft.bottles.filter(function (b) { return bottleKey(b.name) === bottleKey(name); })[0];
-      if (!manual && bottle && serving % bottle.serving !== 0) problem = name + ': amount must be a multiple of ' + bottle.serving + ' ml';
+      if (!manual && serving % 25 !== 0) problem = name + ': amount must be a multiple of 25 ml';
       var ing = {name: name, serving: serving};
       if (manual) ing.manual = true;
       if (wait > 0) ing.wait = wait;
@@ -1152,6 +1202,8 @@
 
 
   $('profile-glasses').addEventListener('change', loadProfiles);
+  $('recipe-search').addEventListener('input', renderRecipes);
+  $('recipe-only').addEventListener('change', renderRecipes);
   $('invent-form').addEventListener('submit', invent);
   $('own-open').addEventListener('click', openOwn);
   $('own-cancel').addEventListener('click', closeOwn);

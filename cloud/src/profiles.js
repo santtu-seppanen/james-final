@@ -83,6 +83,10 @@ export function arrange(wanted, current, volume = {}, fine = NEEDS_25) {
     .filter((s) => !s.name || !fine.has(s.name))
     .sort((a, b) => Boolean(b.name) - Boolean(a.name) || (a.name ? amount(b) - amount(a) || JUICES.has(b.name) - JUICES.has(a.name) : 0) || has50(b) - has50(a))
     .slice(0, MEASURES[50]);
+  // There are two of them and both are somewhere, needed or not.
+  for (const s of slots) {
+    if (big.length < MEASURES[50] && !big.includes(s) && !NEEDS_25.has(s.name)) big.push(s);
+  }
   for (const s of slots) s.serving = big.includes(s) ? 50 : 25;
 
   const changes = [];
@@ -139,9 +143,9 @@ export function customSpec(id, {name, description, bottles, drinks}) {
 // `config` is the current one (bottles included), `levels` the device's.
 export function profileView(p, config, levels, glasses) {
   const recipes = p.recipes ?? Object.fromEntries(p.drinks.map((id) => [id, DRINKS[id]]));
-  // Recipes already on the menu in 25s must stay pourable.
+  // What the profile's drinks need in 25s goes in a 25 ml slot.
   const fine = new Set(NEEDS_25);
-  for (const r of Object.values(config?.recipes ?? {})) {
+  for (const r of Object.values(recipes)) {
     for (const ing of r.ingredients) if (!ing.manual && ing.serving % 50) fine.add(ing.name);
   }
   const shopping = shoppingList(Object.values(recipes), glasses, levels, p.bottles);

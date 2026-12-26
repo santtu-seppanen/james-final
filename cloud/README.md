@@ -85,6 +85,13 @@ ready-made ones are only hidden (D1 `hidden_profiles`) and come back with
 A new drink: an entry in `src/catalog.js` and a picture with the same name
 (`ui/art/render_drinks.py`, which also makes the small copy in `public/drinks`).
 
+## All known drinks
+
+`node scripts/add-library.mjs` (in `cloud/`) puts the drinks of `src/catalog.js`
+and `src/library.js` on the live Recipes list, leaving what is there as it is.
+The Recipes tab highlights what James can pour with the rack it last reported,
+the same as the kiosk's menu.
+
 ## Trends
 
 James is used in bursts, weeks apart, so the Trends tab counts by party, not by

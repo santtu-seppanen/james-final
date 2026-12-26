@@ -117,10 +117,7 @@ function validateRecipes(input, availableByKey, bottles, errors) {
   }
   var loadedByKey = {};
   bottles.forEach(function (b) {
-    if (!b) return;
-    // In several slots: the smallest pour size is the one amounts must suit.
-    var other = loadedByKey[bottleKey(b.name)];
-    if (!other || b.serving < other.serving) loadedByKey[bottleKey(b.name)] = b;
+    if (b) loadedByKey[bottleKey(b.name)] = true;
   });
 
   var out = {};
@@ -169,8 +166,10 @@ function validateRecipes(input, availableByKey, bottles, errors) {
       var serving = Number(ing.serving);
       if (!isFinite(serving) || serving <= 0 || serving > MAX_INGREDIENT_ML || serving !== Math.round(serving)) {
         errors.push(iw + '.serving: must be a whole number 1-' + MAX_INGREDIENT_ML + ' ml');
-      } else if (!manual && loadedByKey[key] && serving % loadedByKey[key].serving !== 0) {
-        errors.push(iw + '.serving: must be a multiple of ' + loadedByKey[key].serving + ' ml (' + name + ' pour size)');
+      } else if (!manual && loadedByKey[key] && serving % SERVINGS[0] !== 0) {
+        // Whether the measure in the rack can give it (a 50 can't give 25) is
+        // decided when pouring: such a drink is left off the menu.
+        errors.push(iw + '.serving: must be a multiple of ' + SERVINGS[0] + ' ml');
       }
 
       var outIng = {name: name, serving: serving};

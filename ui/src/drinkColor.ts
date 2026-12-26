@@ -127,7 +127,10 @@ export function availability(recipe: Recipe, bottles: Bottle[]): Availability {
     const key = normaliseName(ing.name);
     const mine = bottles.filter((b) => normaliseName(b.name) === key);
     const left = mine.reduce((sum, b) => sum + Number(b.capacity), 0);
-    if (!mine.length || left < Number(ing.serving)) {
+    // A 50 ml measure can't give 25.
+    const ml = Number(ing.serving);
+    const measurable = ml % 25 !== 0 || mine.some((b) => ml % Number(b.serving) === 0);
+    if (!mine.length || left < ml || !measurable) {
       missing.push(ing.name);
     } else if (mine.every((b) => bottleLevel(b).isLow || bottleLevel(b).isEmpty)) {
       low.push(ing.name);

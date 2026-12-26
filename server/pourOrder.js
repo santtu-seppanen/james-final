@@ -74,6 +74,18 @@ function planPour(ingredients, bottles) {
   return {steps: steps, totalSlots: Math.max(cursor, 1)};
 }
 
+// Whether the measures in the rack can give these amounts, whatever is left in
+// the bottles (the kiosk watches that itself).
+function measurable(ingredients, bottles) {
+  return (ingredients || []).every(function (ing) {
+    if (ing.manual) return true;
+    var full = (bottles || []).map(function (b) {
+      return {name: b.name, serving: b.serving, capacity: Infinity};
+    });
+    return sources(ing.name, Number(ing.serving), full) !== null;
+  });
+}
+
 // Why this can't be poured with these bottles, or null. The words are looked
 // for in ui/src/pourError.ts.
 function pourProblem(ingredients, bottles) {
@@ -93,4 +105,4 @@ function pourProblem(ingredients, bottles) {
   return null;
 }
 
-module.exports = {sameBottle: sameBottle, pourProblem: pourProblem, isSpirit: isSpirit, pourOrder: pourOrder, planPour: planPour};
+module.exports = {sameBottle: sameBottle, pourProblem: pourProblem, isSpirit: isSpirit, pourOrder: pourOrder, planPour: planPour, measurable: measurable};
