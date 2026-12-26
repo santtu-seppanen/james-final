@@ -106,7 +106,7 @@ describe('config sync', () => {
     const summary = await makeClient().runOnce();
     expect(summary).toEqual({applied: true, reported: true});
 
-    expect(readJson('recipes_config.json')).toEqual({vodkatonic: {friendlyname: 'Vodka & Tonic', ingredients: [{name: 'vodka', serving: 50}, {name: 'tonic', serving: 100}], imageUrl: 'gin_tonic'}});
+    expect(readJson('recipes_config.json')).toEqual({vodkatonic: {friendlyname: 'Vodka & Tonic', ingredients: [{name: 'vodka', serving: 50}, {name: 'tonic', serving: 100, manual: true}], imageUrl: 'gin_tonic'}});
     expect(readJson('available_bottles_config.json')).toEqual(['vodka', 'tonic', 'cranberry', 'empty']);
     expect(readJson('settings.json').led).toEqual(expect.objectContaining({brightness: 40, enabled: true}));
     // Slot 0: same bottle, same size -> live level (500 of 700) untouched.

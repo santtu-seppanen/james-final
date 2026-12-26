@@ -8,11 +8,13 @@
 //   PUT  /api/admin/bottles                   {bottles} -> replaces it at once, no version
 //   GET  /api/admin/stats?hours=              pours, per-recipe/per-bottle totals, history
 //   GET  /api/admin/trends                    party by party (src/parties.js), and supplies for the next
+//   GET  /api/admin/profiles?glasses=         drink profiles (src/profiles.js) and their shopping lists
 //   GET  /api/admin/schema                    settings schema + validation constants
 
 import {json, error, readJson, HttpError, authorOf} from '../http.js';
 import {getCurrent, getEffective, getBottleSetup, publish, setBottleSetup} from '../config-store.js';
 import {partiesFrom, supplies} from '../parties.js';
+import {profilesFor} from '../profiles.js';
 import validate from '../../shared/config-validate.js';
 import settingsSchema from '../../shared/settings-schema.js';
 
@@ -205,6 +207,19 @@ export async function trends(request, env) {
     (pours.results ?? []).map((p) => ({pouredAt: p.poured_at, friendlyName: p.friendly_name, ingredients: parseJsonColumn(p.ingredients_json, null)})),
   );
   return json({serverTime: new Date().toISOString(), parties, supplies: supplies(parties, parseJsonColumn(row?.bottles_json, []))});
+}
+
+export async function profiles(request, env) {
+  const glasses = Math.min(500, Math.max(1, Math.round(Number(new URL(request.url).searchParams.get('glasses')) || 30)));
+  const [current, row] = await Promise.all([
+    getEffective(env.DB, env.DEVICE_ID),
+    env.DB.prepare('SELECT bottles_json FROM device_state WHERE device_id = ?').bind(env.DEVICE_ID).first(),
+  ]);
+  const levels = {};
+  for (const b of parseJsonColumn(row?.bottles_json, [])) {
+    if (b?.name && b.name !== 'empty') levels[b.name] = (levels[b.name] || 0) + (Number(b.capacityMl) || 0);
+  }
+  return json({glasses, profiles: profilesFor(current?.config, levels, glasses)});
 }
 
 export function schema() {

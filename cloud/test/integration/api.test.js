@@ -226,3 +226,22 @@ test('a drink made on the device is added to the cloud list, once', async () => 
   assert.equal(bad.status, 400);
   assert.equal((await device('POST', '/api/device/recipes', {recipe})).status, 400);
 });
+
+test('drink profiles come with a shopping list, and can be published as they are', async () => {
+  const res = await admin('GET', '/api/admin/profiles?glasses=40');
+  assert.equal(res.status, 200);
+  assert.equal(res.body.glasses, 40);
+  const jetset = res.body.profiles.find((p) => p.id === 'jetset');
+  assert.ok(jetset.shopping.bottles.length && jetset.shopping.mixers.length);
+
+  const current = (await admin('GET', '/api/admin/config')).body;
+  const config = {
+    ...current.config,
+    bottles: jetset.bottles,
+    availableBottles: jetset.availableBottles,
+    recipes: {...jetset.recipes},
+  };
+  const saved = await admin('PUT', '/api/admin/config', {config, baseVersion: current.version});
+  assert.equal(saved.status, 201, JSON.stringify(saved.body));
+  assert.equal((await device('GET', '/api/admin/profiles')).status, 401);
+});

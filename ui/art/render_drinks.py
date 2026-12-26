@@ -16,6 +16,8 @@ from PIL import Image, ImageEnhance
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEST = os.path.join(HERE, '..', 'src', 'assets', 'drinks')
+# Small copies for the config UI's profile page, which can't reach the kiosk's.
+THUMBS = os.path.join(HERE, '..', '..', 'cloud', 'public', 'drinks')
 RENDER_PX, OUT_PX, SAMPLES = 640, 320, 160
 
 # Inner radius at the bottom and top, height, thickness of the base.
@@ -23,6 +25,7 @@ GLASSES = {
     'highball': dict(r0=0.62, r1=0.74, h=2.75, base=0.20),
     'tall': dict(r0=0.60, r1=0.88, h=2.55, base=0.22),
     'rocks': dict(r0=0.86, r1=1.04, h=1.75, base=0.26),
+    'flute': dict(r0=0.40, r1=0.60, h=2.90, base=0.30),
     'coupe': dict(),
 }
 
@@ -30,6 +33,7 @@ LIME = ((0.30, 0.55, 0.05), (0.62, 0.86, 0.22))
 LEMON = ((0.95, 0.68, 0.03), (1.0, 0.86, 0.25))
 ORANGE = ((0.95, 0.36, 0.01), (1.0, 0.55, 0.06))
 GRAPEFRUIT = ((0.95, 0.45, 0.12), (0.98, 0.26, 0.20))
+APPLE = ((0.55, 0.03, 0.02), (0.97, 0.90, 0.62))
 
 # colors: bottom to top. cloud: 0 = clear spirit, 1 = juice you can't see through.
 DRINKS = {
@@ -49,6 +53,37 @@ DRINKS = {
     'rum_coke': dict(glass='highball', colors=['#7a2a0a', '#b04a16'], cloud=0, ice=5, fruit=LIME, bubbles=60, straw='#d3202c'),
     'screwdriver': dict(glass='highball', colors=['#ff9500', '#ffb524'], cloud=.6, ice=4, fruit=ORANGE),
     'margarita': dict(glass='coupe', colors=['#9fd62e', '#d9ef7a'], cloud=.4, ice=0, fruit=LIME, salt=True),
+    # The profile drinks (cloud/src/catalog.js): file name = recipe id.
+    'cosmopolitan': dict(glass='coupe', colors=['#e8104a', '#ff5580'], cloud=.25, ice=0, fruit=LIME),
+    'madras': dict(glass='highball', colors=['#d90f3c', '#ff4a2a', '#ff9a1a'], cloud=.35, ice=5, fruit=ORANGE),
+    'gintonic': dict(glass='tall', colors=['#dcecff', '#f4f9ff'], cloud=0, ice=5, fruit=LIME, bubbles=120),
+    'french75': dict(glass='flute', colors=['#f2d668', '#fff0a8'], cloud=.05, fruit=LEMON, bubbles=90),
+    'mimosa': dict(glass='flute', colors=['#ff9f0a', '#ffc640'], cloud=.45, fruit=ORANGE, bubbles=60),
+    'gimlet': dict(glass='coupe', colors=['#b8e85a', '#e2f7a0'], cloud=.3, ice=0, fruit=LIME),
+    'tomcollins': dict(glass='tall', colors=['#f6eaa0', '#fdf8d0'], cloud=.2, ice=5, fruit=LEMON, bubbles=90, cherry=True),
+    'daiquiri': dict(glass='coupe', colors=['#e6f0b0', '#f8fbdc'], cloud=.45, ice=0, fruit=LIME),
+    'mojito': dict(glass='highball', colors=['#a8dc6a', '#e4f6c8'], cloud=.15, ice=5, fruit=LIME, mint=True, bubbles=80, straw='#2f8f3a'),
+    'cubalibre': dict(glass='tall', colors=['#3a1204', '#8a340c'], cloud=.05, ice=5, fruit=LIME, bubbles=70, straw='#1c1c22'),
+    'darkstormy': dict(glass='highball', colors=['#e8b04a', '#c9781c', '#451a06'], cloud=.3, ice=5, fruit=LIME, bubbles=60),
+    'moscowmule': dict(glass='rocks', colors=['#d9a441', '#f2d27a'], cloud=.4, ice=3, fruit=LIME, mint=True, bubbles=40),
+    'paloma': dict(glass='highball', colors=['#ff6f6a', '#ffa090'], cloud=.35, ice=5, fruit=GRAPEFRUIT, bubbles=60, salt=True),
+    'tequilasunrise': dict(glass='tall', colors=['#d10a2c', '#ff4d1c', '#ffa51a', '#ffd13a'], cloud=.4, ice=4, fruit=ORANGE, cherry=True, straw='#d3202c'),
+    'baybreeze': dict(glass='highball', colors=['#e0245a', '#ff6a5a', '#ffd05a'], cloud=.3, ice=5, fruit=LIME),
+    'rumpunch': dict(glass='tall', colors=['#c80f30', '#ff5a14', '#ffb81f'], cloud=.45, ice=5, fruit=ORANGE, mint=True, straw='#ffc400'),
+    'capecodder': dict(glass='rocks', colors=['#b90a2e', '#ee2a50'], cloud=.15, ice=3, fruit=LIME),
+    'lonkero': dict(glass='tall', colors=['#e6dcd6', '#f6efe9'], cloud=.6, ice=4, fruit=GRAPEFRUIT, bubbles=60),
+    'karpalolonkero': dict(glass='tall', colors=['#f0607e', '#ffa8b8'], cloud=.4, ice=4, fruit=GRAPEFRUIT, bubbles=60),
+    'jallukola': dict(glass='highball', colors=['#2c0e04', '#6e2a0a'], cloud=.05, ice=5, fruit=LEMON, bubbles=60),
+    'jallujaffa': dict(glass='highball', colors=['#e87800', '#ffa416'], cloud=.4, ice=5, fruit=ORANGE, bubbles=50, straw='#1c1c22'),
+    'vodkabattery': dict(glass='tall', colors=['#e8486a', '#ffb0a0', '#fff0b0'], cloud=.2, ice=5, fruit=LEMON, bubbles=80),
+    'whiskeyginger': dict(glass='highball', colors=['#c9781c', '#f0bc50'], cloud=.05, ice=4, fruit=LIME, bubbles=70),
+    'whiskeysour': dict(glass='rocks', colors=['#d98a14', '#f5c04a', '#fbe9b8'], cloud=.45, ice=2, fruit=LEMON, cherry=True),
+    'applewhiskey': dict(glass='rocks', colors=['#b8781a', '#e0b84a'], cloud=.25, ice=3, apple=True),
+    'applemule': dict(glass='highball', colors=['#c8c040', '#ece684'], cloud=.35, ice=5, fruit=LIME, mint=True, bubbles=50),
+    'virginsunrise': dict(glass='highball', colors=['#e2143a', '#ff7a14', '#ffc028'], cloud=.6, ice=4, fruit=ORANGE, cherry=True, straw='#ffffff'),
+    'tropicalcooler': dict(glass='tall', colors=['#ffa000', '#ffcc22', '#e8e860'], cloud=.55, ice=5, fruit=ORANGE, mint=True, straw='#22a0d8'),
+    'applefizz': dict(glass='tall', colors=['#cfd848', '#eef29a'], cloud=.2, ice=5, apple=True, bubbles=100),
+    'cranberryspritz': dict(glass='flute', colors=['#c4062a', '#f23458'], cloud=.1, fruit=LIME, bubbles=90),
 }
 
 
@@ -347,7 +382,10 @@ def build(name, d):
         tube([a, b], .055, solid('straw', linear(d['straw']), .3))
     if d.get('fruit'):
         size = .50 if d['glass'] != 'rocks' else .54
-        citrus(*d['fruit'], size, (rim * .90, -.22, h + .10), Euler((math.radians(80), math.radians(12), math.radians(20))))
+        citrus(*d['fruit'], size * (.8 if d['glass'] == 'flute' else 1), (rim * .90, -.22, h + .10), Euler((math.radians(80), math.radians(12), math.radians(20))))
+    if d.get('apple'):
+        ob = citrus(*APPLE, .52, (rim * .90, -.22, h + .10), Euler((math.radians(80), math.radians(12), math.radians(20))))
+        ob.scale = (.52, .52, .34)
     if d.get('mint'):
         mint((-r_top * .35, -.15, max(top + .12, h - .18)), rng)
     if d.get('cherry'):
@@ -442,6 +480,8 @@ def finish(raw, dest, margin):
     square = Image.new('RGBA', (side, side))
     square.paste(im, ((side - im.width) // 2, (side - im.height) // 2))
     square.resize((OUT_PX, OUT_PX), Image.LANCZOS).save(dest, 'WEBP', quality=84, alpha_quality=90, method=6)
+    os.makedirs(THUMBS, exist_ok=True)
+    square.resize((112, 112), Image.LANCZOS).save(os.path.join(THUMBS, os.path.basename(dest)), 'WEBP', quality=80, method=6)
 
 
 if __name__ == '__main__':

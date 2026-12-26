@@ -8,7 +8,7 @@
 //   "schemaVersion": 1,
 //   "bottles": [{"name": "vodka", "serving": 25, "capacity": 700, "level": 350, "levelSetAt": "2026-..."}],  // index = servo slot; capacity = bottle size, level = ml left, set by hand
 //   "availableBottles": ["vodka", "tonic", ...],
-//   "recipes": {"<id>": {"friendlyname": "...", "ingredients": [{"name", "serving", "manual"?, "wait"?}], "imageUrl"?}},
+//   "recipes": {"<id>": {"friendlyname": "...", "ingredients": [{"name", "serving", "manual"?, "wait"?}], "imageUrl"?, "garnish"?}},
 //   "settings": {"led": {...}, "audio": {...}, "show": {...}, "effects": {...}}   // see settings-schema.js
 // }
 //
@@ -16,6 +16,7 @@
 // plain CommonJS, no modern syntax on purpose.
 
 var settingsSchema = require('./settings-schema');
+var fizzy = require('./fizzy');
 
 var SCHEMA_VERSION = 1;
 var MAX_SLOTS = 6; // servos_config.json has 6 slots
@@ -145,7 +146,7 @@ function validateRecipes(input, availableByKey, bottles, errors) {
         errors.push(iw + ': name required');
         return null;
       }
-      var manual = Boolean(ing.manual);
+      var manual = Boolean(ing.manual) || fizzy.isFizzy(ing.name);
       var key = bottleKey(ing.name);
       var name = ing.name.trim();
       if (!manual) {
@@ -188,6 +189,13 @@ function validateRecipes(input, availableByKey, bottles, errors) {
         errors.push(where + '.imageUrl: must be an image name matching ' + IMAGE_RE);
       } else {
         recipe.imageUrl = r.imageUrl;
+      }
+    }
+    if (r.garnish !== undefined && r.garnish !== null && r.garnish !== '') {
+      if (typeof r.garnish !== 'string' || r.garnish.length > MAX_NAME) {
+        errors.push(where + '.garnish: at most ' + MAX_NAME + ' characters');
+      } else {
+        recipe.garnish = r.garnish;
       }
     }
     out[id] = recipe;

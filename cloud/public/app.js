@@ -11,13 +11,19 @@
   'use strict';
 
   var API = '';
+  // As in shared/fizzy.js, for the common bottle names.
+  var FIZZY = /soda|tonic|sprite|cola|coke|lemonade|ginger ?(ale|beer)|sparkl|champagne|prosecco/i;
   var LOW_FILL = 0.2;
   var FAST_POLL_MS = 10000;
   var SLOW_POLL_MS = 30000;
   var STATS_HOURS = 24 * 365; // used in bursts: a week is usually empty
   var IMAGE_NAMES = [
-    'cranberry_lime', 'drink', 'gin_tonic', 'ginrickey', 'grey_drink', 'humppaleka', 'margarita', 'mikahakkinen',
-    'moukku', 'red_drink', 'rum_coke', 'screwdriver', 'sea_breeze', 'tequila_sunrise', 'vodka', 'whiskey',
+    'applefizz', 'applemule', 'applewhiskey', 'baybreeze', 'capecodder', 'cosmopolitan', 'cranberry_lime',
+    'cranberryspritz', 'cubalibre', 'daiquiri', 'darkstormy', 'drink', 'french75', 'gimlet', 'gin_tonic', 'ginrickey',
+    'gintonic', 'grey_drink', 'humppaleka', 'jallujaffa', 'jallukola', 'karpalolonkero', 'lonkero', 'madras',
+    'margarita', 'mikahakkinen', 'mimosa', 'mojito', 'moscowmule', 'moukku', 'paloma', 'red_drink', 'rum_coke',
+    'rumpunch', 'screwdriver', 'sea_breeze', 'tequila_sunrise', 'tequilasunrise', 'tomcollins', 'tropicalcooler',
+    'virginsunrise', 'vodka', 'vodkabattery', 'whiskey', 'whiskeyginger', 'whiskeysour',
   ];
   var DEFAULT_AVAILABLE = ['vodka', 'gin', 'rum', 'whiskey', 'tequila', 'tonic', 'cranberry', 'orangejuice', 'limejuice', 'syrup', 'empty'];
 
@@ -29,6 +35,8 @@
     draft: null,
     stats: null,
     trends: null,
+    profiles: null,
+    profileId: null,
     tab: 'home',
     publishing: false,
   };
@@ -200,8 +208,10 @@
       }),
       api('GET', '/api/admin/stats?hours=' + STATS_HOURS),
       api('GET', '/api/admin/trends'),
+      api('GET', '/api/admin/profiles'),
     ])
       .then(function (results) {
+        state.profiles = results[5];
         state.schema = results[0];
         state.overview = results[1];
         state.current = results[2];
@@ -269,6 +279,7 @@
     renderTabs();
     renderDevice();
     renderTrends();
+    renderProfiles();
     renderBottles();
     renderRecipes();
     renderSettings();
@@ -411,6 +422,103 @@
     });
   }
 
+  // --- Profiles tab (cloud/src/profiles.js) ---
+
+  function loadProfiles() {
+    var glasses = Number($('profile-glasses').value) || 30;
+    return api('GET', '/api/admin/profiles?glasses=' + glasses)
+      .then(function (result) {
+        state.profiles = result;
+        renderProfiles();
+      })
+      .catch(function (e) {
+        if (e.message !== 'unauthorized') showNotice('Could not load the profiles: ' + e.message, true);
+      });
+  }
+
+  function thumbnail(id) {
+    return el('img', {class: 'drink-thumb', src: 'drinks/' + id + '.webp', alt: ''});
+  }
+
+  function shoppingText(profile) {
+    var list = profile.shopping;
+    var lines = [profile.name + ' - ' + list.glasses + ' drinks'];
+    list.bottles.forEach(function (b) {
+      lines.push('- ' + b.name + ': ' + (b.buy ? b.buy + ' × ' + b.packageMl + ' ml' : 'enough in the rack') + ' (needs ' + b.needMl + ' ml' + (b.haveMl ? ', rack has ' + b.haveMl + ' ml' : '') + ')');
+    });
+    list.mixers.forEach(function (m) {
+      lines.push('- ' + m.name + ' (by hand): ' + m.buy + ' × ' + m.packageMl + ' ml');
+    });
+    lines.push('- ice: ' + list.iceKg + ' kg');
+    if (list.garnishes.length) lines.push('- garnish: ' + list.garnishes.join(', ').toLowerCase());
+    return lines.join('\n');
+  }
+
+  // Puts the profile's bottles and drinks in the draft; Publish sends it.
+  function useProfile(profile) {
+    var draft = state.draft;
+    draft.availableBottles = profile.availableBottles.slice();
+    draft.bottles = clone(profile.bottles);
+    Object.keys(profile.recipes).forEach(function (id) {
+      if (!draft.recipes[id]) draft.recipes[id] = clone(profile.recipes[id]);
+    });
+    onDraftChange();
+    showNotice(profile.name + ' is in the draft. Publish to send it to James, then fill the rack.');
+  }
+
+  function renderProfiles() {
+    var list = $('profile-list');
+    list.innerHTML = '';
+    var profiles = state.profiles ? state.profiles.profiles : [];
+    profiles.forEach(function (p) {
+      list.appendChild(
+        el('button', {type: 'button', class: 'recipe-card profile-card' + (p.id === state.profileId ? ' profile-card--on' : ''), 'aria-pressed': p.id === state.profileId ? 'true' : 'false', onclick: function () {
+          state.profileId = p.id;
+          renderProfiles();
+        }}, [
+          el('span', {class: 'recipe-card__name', text: p.name}),
+          el('span', {class: 'recipe-card__id', text: p.description}),
+          el('span', {class: 'profile-card__drinks'}, Object.keys(p.recipes).map(thumbnail)),
+        ])
+      );
+    });
+
+    var detail = $('profile-detail');
+    var profile = profiles.filter(function (p) { return p.id === state.profileId; })[0];
+    detail.hidden = !profile;
+    detail.innerHTML = '';
+    if (!profile) return;
+    var text = shoppingText(profile);
+    var copy = button('Copy shopping list', function () {
+      navigator.clipboard.writeText(text).then(function () { copy.textContent = 'Copied'; });
+    });
+    [
+      el('div', {class: 'panel-heading'}, [
+        el('h2', {text: profile.name}),
+        el('span', {class: 'panel-actions'}, [copy, button('Use this profile', function () { useProfile(profile); }, '')]),
+      ]),
+      el('h3', {text: 'Shopping list'}),
+      el('pre', {class: 'shopping', text: text}),
+      el('h3', {text: 'Fill the rack'}),
+      el('ol', {}, profile.bottles.map(function (b) {
+        return el('li', {text: b.name === 'empty' ? 'leave empty' : b.name + ' (' + b.serving + ' ml pourer)'});
+      })),
+      profile.changes.length ? el('ul', {class: 'notice'}, profile.changes.map(function (c) { return el('li', {text: c}); })) : null,
+      el('h3', {text: 'Drinks'}),
+      el('div', {class: 'recipe-grid'}, Object.keys(profile.recipes).map(function (id) {
+        var r = profile.recipes[id];
+        return el('div', {class: 'recipe-card'}, [
+          thumbnail(id),
+          el('div', {class: 'recipe-card__name', text: r.friendlyname}),
+          el('ul', {class: 'recipe-card__ingredients'}, r.ingredients.map(function (i) {
+            return el('li', {text: i.name + ' ' + i.serving + ' ml' + (i.manual ? ' (by hand)' : '')});
+          })),
+          el('div', {class: 'recipe-card__id', text: r.garnish}),
+        ]);
+      })),
+    ].forEach(function (node) { if (node) detail.appendChild(node); });
+  }
+
   // --- Bottles tab ---
 
   function renderBottles() {
@@ -470,6 +578,7 @@
       if (live && !liveSame) {
         meta.push(el('span', {text: 'On device now: ' + live.name}));
       }
+      if (FIZZY.test(bottle.name)) meta.push(el('span', {class: 'slot__tag', text: 'carbonated: James won\u2019t pour it upside down, take it out'}));
       if (levelPending) meta.push(el('span', {class: 'slot__tag', text: 'level applies at next check-in'}));
 
       list.appendChild(
@@ -626,6 +735,7 @@
     var image = $('recipe-image').value.trim();
     if (image) recipe.imageUrl = image;
     else if (editingRecipeId && state.draft.recipes[id].imageUrl) recipe.imageUrl = state.draft.recipes[id].imageUrl;
+    if (editingRecipeId && state.draft.recipes[id].garnish) recipe.garnish = state.draft.recipes[id].garnish;
     state.draft.recipes[id] = recipe;
     $('recipe-dialog').close();
     onDraftChange();
@@ -789,6 +899,7 @@
   });
 
 
+  $('profile-glasses').addEventListener('change', loadProfiles);
   $('add-slot').addEventListener('click', function () {
     var name = state.draft.availableBottles.indexOf('empty') !== -1 ? 'empty' : state.draft.availableBottles[0];
     state.draft.bottles.push({name: name, serving: 50, capacity: 1000});

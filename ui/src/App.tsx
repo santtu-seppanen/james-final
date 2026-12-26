@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from 'preact/hooks';
 import type {Bottle, PourResult, Recipe, ServoStateEvent} from './types';
 import {API_BASE, generateAiDrink, getVersion, pourByName, pourShots, saveRecipe, stopPour} from './api';
-import {DONE_SECONDS} from './config';
+import {DONE_SECONDS, DONE_SECONDS_BY_HAND} from './config';
 import {humanPourError} from './pourError';
 import {shotBottleName} from './shots';
 import {AiDrinkScreen} from './components/AiDrinkScreen';
@@ -190,7 +190,10 @@ export default function App() {
           onStop={stopPour}
           onDone={() => setView('done')}
         />
-        {!pour && <GlassPrompt shots={shotBottleName(selectedDrink) !== null} onConfirm={startPour} onCancel={goHome} />}
+        {!pour && <GlassPrompt
+            shots={shotBottleName(selectedDrink) !== null}
+            manual={selectedDrink.ingredients.filter((i) => i.manual)}
+            onConfirm={startPour} onCancel={goHome} />}
       </>
     );
   }
@@ -214,7 +217,7 @@ export default function App() {
   }
 
   if (view === 'done' && selectedDrink) {
-    return <DoneScreen recipe={selectedDrink} autoReturnSeconds={DONE_SECONDS} onHome={goHome} />;
+    return <DoneScreen recipe={selectedDrink} autoReturnSeconds={selectedDrink.ingredients.some((i) => i.manual) ? DONE_SECONDS_BY_HAND : DONE_SECONDS} onHome={goHome} />;
   }
 
   return (

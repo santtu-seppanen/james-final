@@ -31,7 +31,7 @@ Pi's Node 10 `require()`s them, so both sides validate with the same code.
   when its `levelSetAt` stamp is newer than the last one it saw for that slot.
   There is no refill button; to take a bottle out, set the slot to `empty`.
 - `availableBottles[]` — names the pickers offer; every loaded bottle must be in it.
-- `recipes{id: {friendlyname, ingredients[{name, serving, manual?, wait?}], imageUrl?}}`
+- `recipes{id: {friendlyname, ingredients[{name, serving, manual?, wait?}], imageUrl?, garnish?}}`
   — same shape as `recipes_config.json`. Ingredients must be available bottles
   (or `manual`), and multiples of the loaded bottle's pour size. `imageUrl` is
   the name of one of the kiosk's bundled images (`[A-Za-z0-9_-]`), not a URL.
@@ -42,6 +42,21 @@ Pi's Node 10 `require()`s them, so both sides validate with the same code.
   setting, add a field to `settings-schema.js`** — the UI, validation and
   defaults follow.
 
+
+## Profiles
+
+A profile (`src/profiles.js`: Jetset, Saunailta, Pysty pikkurilli, ...) is an
+evening's theme: what goes in the six slots and which drinks of
+`src/catalog.js` that makes. The Profiles tab shows the shopping list for a
+number of drinks, less what the rack already holds, and "Use this profile" puts
+the bottles and drinks in the draft. Nothing changes until it is published.
+
+Bottles hang upside down in the optics, so nothing carbonated goes in them:
+the validator marks fizzy ingredients (`shared/fizzy.js`) `manual`, and the
+kiosk tells the guest what to add.
+
+A new drink: an entry in `src/catalog.js` and a picture with the same name
+(`ui/art/render_drinks.py`, which also makes the small copy in `public/drinks`).
 
 ## Trends
 
@@ -71,6 +86,7 @@ Admin (`Authorization: Bearer <ADMIN_TOKEN>`):
 | `PUT /api/admin/bottles` | `{bottles}` → replaces the bottle setup at once. One live row, edited in place. `PUT /api/admin/config` also saves the bottles it carries this way. |
 | `PUT /api/admin/config` | `{config, note?, baseVersion?}` → `201 {version, etag, config}` (`version` is a revision counter, not a history); `200 unchanged` if identical; `400 {errors[]}`; `409 {currentVersion}` if `baseVersion` is stale |
 | `GET /api/admin/stats?hours=` | pours, per-recipe totals, per-bottle counters, sampled history |
+| `GET /api/admin/profiles?glasses=` | drink profiles with the slot arrangement and shopping list |
 | `GET /api/admin/schema` | settings schema + validation constants (for the UI) |
 
 `GET /api/health` is public. Responses are `cache-control: no-store` and carry

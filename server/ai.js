@@ -1,5 +1,8 @@
 // AI drink generation, talking to the Anthropic API directly over HTTPS:
 // one request does not need an SDK.
+// Soda, tonic, cola and the like are never poured by the machine: the guest
+// tops the glass up by hand.
+var isFizzy = require('../cloud/shared/fizzy.js').isFizzy;
 var ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
 var MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5';
 
@@ -39,14 +42,6 @@ var PROPOSE_DRINK_TOOL = {
     required: ['friendlyname', 'ingredients'],
   },
 };
-
-// Soda, tonic, cola and the like are never poured by the machine: the guest
-// tops the glass up by hand so the fizz isn't shaken flat in the tubes.
-var FIZZY = /soda|tonic|sprite|cola|coke|pepsi|fanta|7up|lemonade|ginger ?(ale|beer)|fizz|sparkl|bubbl|limsa|vissy|kupliva|seltzer|mineral water/i;
-
-function isFizzy(name) {
-  return FIZZY.test(String(name));
-}
 
 var STYLES = [
   'a tall, refreshing long drink',

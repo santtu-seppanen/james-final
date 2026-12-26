@@ -225,3 +225,12 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; }
 
 .page-footer { text-align: center; color: var(--text-muted); font-size: 13px; margin-top: 24px; }
 .page-footer a { color: var(--text-secondary); }
+
+/* Profiles */
+.profile-card { font: inherit; color: inherit; text-align: left; background: transparent; cursor: pointer; }
+.profile-card--on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.profile-card__drinks { display: flex; flex-wrap: wrap; gap: 2px; }
+.drink-thumb { width: 56px; height: 56px; }
+.shopping { white-space: pre-wrap; font: inherit; font-size: 14px; }
+#profile-list { margin-top: 12px; }
+#profile-glasses { flex: 0 0 90px; width: 90px; }

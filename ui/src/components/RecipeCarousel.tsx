@@ -189,7 +189,7 @@ export function RecipeCarousel({recipes, index, onIndex}: Props) {
 
       <div className="orbit__info" aria-live="polite">
         <p className="orbit__title">{current.friendlyname}</p>
-        <p className="orbit__ingredients">{current.subtitle ?? current.ingredients.map((ing) => ing.name).join(' · ')}</p>
+        <p className="orbit__ingredients">{current.subtitle ?? current.ingredients.map((ing) => (ing.manual ? `${ing.name} (by hand)` : ing.name)).join(' · ')}</p>
       </div>
     </div>
   );

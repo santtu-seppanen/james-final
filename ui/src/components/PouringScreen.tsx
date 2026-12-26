@@ -5,6 +5,7 @@ import {useCountdown} from '../hooks';
 import {recipeImage} from '../images';
 import {BottleStrip} from './BottleStrip';
 import {Icon} from './Icon';
+import {ManualSteps} from './ManualSteps';
 
 interface Props {
   recipe: Recipe;
@@ -76,6 +77,7 @@ export function PouringScreen({recipe, bottles, servos, result, onStop, onDone}:
         <div className="progress" aria-hidden="true">
           <div className="progress__bar" style={{width: `${Math.round(progress * 100)}%`}} />
         </div>
+        {result && <ManualSteps manual={recipe.ingredients.filter((i) => i.manual)} />}
       </div>
 
       <div className="pouring__bottles">

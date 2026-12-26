@@ -156,3 +156,14 @@ test('refuses __proto__ keys, URL-ish image names and path-like track names', ()
   fine.settings.show = {track: 'Darude - Sandstorm (radio edit).mp3'};
   assert.equal(validateConfig(fine).ok, true);
 });
+
+test('fizzy ingredients are by hand, and a garnish is kept', () => {
+  const result = validateConfig({
+    availableBottles: ['vodka', 'empty'],
+    bottles: [{name: 'vodka', serving: 50, capacity: 700}],
+    recipes: {a: {friendlyname: 'A', garnish: 'Lime wedge', ingredients: [{name: 'vodka', serving: 50}, {name: 'tonic', serving: 130}]}},
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.config.recipes.a.ingredients[1], {name: 'tonic', serving: 130, manual: true});
+  assert.equal(result.config.recipes.a.garnish, 'Lime wedge');
+});

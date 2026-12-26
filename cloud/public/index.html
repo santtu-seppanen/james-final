@@ -37,6 +37,7 @@
         <nav class="tabs" role="tablist" aria-label="Sections">
           <button type="button" class="tab" data-tab="home" role="tab">Home</button>
           <button type="button" class="tab" data-tab="trends" role="tab">Trends</button>
+          <button type="button" class="tab" data-tab="profiles" role="tab">Profiles</button>
           <button type="button" class="tab" data-tab="bottles" role="tab">Bottles</button>
           <button type="button" class="tab" data-tab="recipes" role="tab">Recipes</button>
           <button type="button" class="tab" data-tab="settings" role="tab">Settings</button>
@@ -72,6 +73,17 @@
         <!-- Trends (trends.js) -->
         <section class="tab-panel" data-panel="trends" role="tabpanel" hidden>
           <div id="trends"></div>
+        </section>
+
+        <!-- Profiles -->
+        <section class="tab-panel" data-panel="profiles" role="tabpanel" hidden>
+          <div class="panel">
+            <h2>What kind of evening?</h2>
+            <p class="notice">Pick a profile to see what goes in the rack and what to buy. Carbonated mixers can't go in the upside-down bottles: they are poured by hand, and James says when.</p>
+            <label class="inline-form">Drinks to serve <input type="number" id="profile-glasses" min="1" max="500" step="1" value="30" /></label>
+            <div id="profile-list" class="recipe-grid"></div>
+          </div>
+          <div id="profile-detail" class="panel" hidden></div>
         </section>
 
         <!-- Bottles -->

@@ -295,6 +295,28 @@ img {
   font-size: var(--fs-lead);
 }
 
+.manual {
+  font-size: 20px;
+  text-align: center;
+}
+
+.manual__title {
+  color: var(--warn);
+}
+
+.manual ul {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+
+.manual li {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
 .modal__icon--warn {
   color: var(--warn);
 }

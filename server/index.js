@@ -13,6 +13,7 @@ const express = require('express');
 const os = require('os');
 const fs = require('fs');
 const actuatorModule = require('./actuator');
+const {byHand} = require('../cloud/shared/fizzy');
 const ai = require('./ai');
 const gpio = require('./gpio');
 const levels = require('./levels');
@@ -55,7 +56,10 @@ function load() {
   const b = store.readJson(BOTTLES, null);
   const r = store.readJson(RECIPES, null);
   if (Array.isArray(b)) bottles = b;
-  if (r && typeof r === 'object') recipes = r;
+  // Fizzy mixers are by hand even in a recipe saved before that was a rule.
+  if (r && typeof r === 'object') {
+    recipes = Object.fromEntries(Object.entries(r).map(([id, recipe]) => [id, {...recipe, ingredients: byHand(recipe.ingredients)}]));
+  }
 }
 
 // What the kiosk shows: the drinks whose bottles are all loaded. (It hides
