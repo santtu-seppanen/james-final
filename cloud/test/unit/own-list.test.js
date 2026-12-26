@@ -1,3 +1,4 @@
+import {shoppingList} from '../../src/profiles.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DRINKS} from '../../src/catalog.js';
@@ -58,4 +59,15 @@ test('a list of one or two drinks is kept, and gives a config James accepts', ()
   const view = profileView(customSpec('own-x', profile), undefined, {}, 30);
   assert.equal(validate.validateConfig({bottles: view.bottles, availableBottles: view.availableBottles, recipes: view.recipes}).errors, undefined);
   assert.match(parseOwnList({name: 'Too much', drinks: [...full, DRINKS.daiquiri]}).error, /rum/);
+});
+
+test('a spare slot may hold a second bottle, and the shopping list counts it', () => {
+  const drinks = [{friendlyname: 'V', ingredients: [{name: 'vodka', serving: 50}]}];
+  const {profile} = parseOwnList({name: 'Pari', drinks, extra: ['vodka']});
+  assert.deepEqual(profile.bottles, ['vodka', 'vodka']);
+  const [vodka] = shoppingList(profile.drinks, 1, {}, profile.bottles).bottles;
+  assert.equal(vodka.slots, 2);
+  assert.equal(vodka.buy, 2);
+  assert.match(parseOwnList({name: 'x', drinks, extra: ['gin']}).error, /no drink uses/);
+  assert.match(parseOwnList({name: 'x', drinks, extra: Array(6).fill('vodka')}).error, /slots/);
 });

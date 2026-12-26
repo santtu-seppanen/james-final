@@ -34,7 +34,9 @@ test('an answer that does not fit the rack is refused', () => {
   idle.drinks.pop();
   idle.drinks.push(drink('D', [{name: 'vodka', serving: 50}]));
   assert.match(parseProfile(idle, allowedBottles()).error, /no drink uses/);
-  assert.match(parseProfile({...good(), bottles: BOTTLES.slice(1)}, allowedBottles()).error, /6 different/);
+  assert.match(parseProfile({...good(), bottles: [...BOTTLES, 'vodka']}, allowedBottles()).error, /1-6 names/);
+  const twice = {name: 'x', bottles: ['vodka', 'vodka'], drinks: [drink('V', [{name: 'vodka', serving: 50}])]};
+  assert.deepEqual(parseProfile(twice, allowedBottles()).profile.bottles, ['vodka', 'vodka']);
 });
 
 test('asks Sonnet 5.6 for JSON, and once more if the first answer will not do', async () => {

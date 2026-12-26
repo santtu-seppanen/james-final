@@ -146,8 +146,16 @@ function generateDrink(allBottles, existingNames) {
   }
 
   // "empty" is the placeholder for an unused slot, and a dry bottle can't pour.
-  var bottles = allBottles.filter(function (b) {
-    return String(b.name).toLowerCase() !== 'empty' && Number(b.capacity) > 0 && !isFizzy(b.name);
+  // The same bottle in two slots counts as one, with what they hold together.
+  var byName = {};
+  allBottles.forEach(function (b) {
+    var key = String(b.name).toUpperCase();
+    if (key === 'EMPTY' || !(Number(b.capacity) > 0) || isFizzy(b.name)) return;
+    if (byName[key]) byName[key].capacity += Number(b.capacity);
+    else byName[key] = {name: b.name, serving: b.serving, capacity: Number(b.capacity)};
+  });
+  var bottles = Object.keys(byName).map(function (key) {
+    return byName[key];
   });
   if (bottles.length < 2) {
     return Promise.reject(new Error('Need at least two loaded bottles'));

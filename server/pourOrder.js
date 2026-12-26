@@ -25,6 +25,36 @@ function sameBottle(bottleName, ingredientName) {
   return String(bottleName).replace(/\s+/g, '').toUpperCase() === String(ingredientName).replace(/\s+/g, '').toUpperCase();
 }
 
+// The same bottle may be in several slots. Returns [{slot, ml}] that add up to
+// `ml`, or null if they don't hold that much between them. One slot does it all
+// if it can - preferably one whose pour size fits; otherwise they share it, in
+// whole servings.
+function sources(name, ml, bottles) {
+  var mine = [];
+  (bottles || []).forEach(function (bottle, slot) {
+    if (sameBottle(bottle.name, name)) mine.push({slot: slot, left: Number(bottle.capacity), unit: Number(bottle.serving)});
+  });
+  var enough = mine.filter(function (m) {
+    return !(ml > m.left);
+  });
+  if (enough.length) {
+    var even = enough.filter(function (m) {
+      return ml % m.unit === 0;
+    });
+    return [{slot: (even[0] || enough[0]).slot, ml: ml}];
+  }
+  var parts = [];
+  var remaining = ml;
+  mine.forEach(function (m) {
+    var take = Math.min(remaining, Math.floor(m.left / m.unit) * m.unit);
+    if (take > 0) {
+      parts.push({slot: m.slot, ml: take});
+      remaining -= take;
+    }
+  });
+  return remaining > 0 ? null : parts;
+}
+
 // Returns {steps: [{slot, pours, startSlot}], totalSlots}. A "slot" is one
 // pour time; ingredient k starts when the one before it has finished, so no
 // two bottles are ever open at once.
@@ -33,14 +63,11 @@ function planPour(ingredients, bottles) {
   var cursor = 0;
   pourOrder(ingredients).forEach(function (ing) {
     if (ing.manual) return;
-    var slot = -1;
-    bottles.forEach(function (bottle, i) {
-      if (slot < 0 && sameBottle(bottle.name, ing.name)) slot = i;
+    (sources(ing.name, Number(ing.serving), bottles) || []).forEach(function (part) {
+      var pours = part.ml / bottles[part.slot].serving;
+      steps.push({slot: part.slot, pours: pours, startSlot: cursor});
+      cursor += Math.ceil(pours);
     });
-    if (slot < 0) return;
-    var pours = ing.serving / bottles[slot].serving;
-    steps.push({slot: slot, pours: pours, startSlot: cursor});
-    cursor += Math.ceil(pours);
   });
   return {steps: steps, totalSlots: Math.max(cursor, 1)};
 }
@@ -54,12 +81,12 @@ function pourProblem(ingredients, bottles) {
   if (poured.length === 0) return 'Nothing here for the machine to pour';
   for (var i = 0; i < poured.length; i++) {
     var ing = poured[i];
-    var bottle = (bottles || []).filter(function (b) {
+    var loaded = (bottles || []).some(function (b) {
       return sameBottle(b.name, ing.name);
-    })[0];
-    if (!bottle) return 'Unknown bottle: ' + ing.name;
+    });
+    if (!loaded) return 'Unknown bottle: ' + ing.name;
     if (!(Number(ing.serving) > 0)) return ing.name + ': serving must be positive';
-    if (Number(ing.serving) > Number(bottle.capacity)) return ing.name + ': not enough left';
+    if (!sources(ing.name, Number(ing.serving), bottles)) return ing.name + ': not enough left';
   }
   return null;
 }

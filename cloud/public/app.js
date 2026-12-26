@@ -442,9 +442,9 @@
 
   function shoppingText(profile) {
     var list = profile.shopping;
-    var lines = [profile.name + ' - ' + list.glasses + ' drinks', '', 'For James (' + list.bottles.length + ' bottles):'];
+    var lines = [profile.name + ' - ' + list.glasses + ' drinks', '', 'For James (' + profile.bottles.filter(function (b) { return b.name !== 'empty'; }).length + ' bottles):'];
     list.bottles.forEach(function (b) {
-      lines.push('- ' + b.name + ': ' + b.buy + ' × ' + b.packageMl + ' ml (needs ' + b.needMl + ' ml' + (b.haveMl ? ', rack has ' + b.haveMl + ' ml' : '') + ')');
+      lines.push('- ' + b.name + (b.slots > 1 ? ' (' + b.slots + ' slots)' : '') + ': ' + b.buy + ' × ' + b.packageMl + ' ml (needs ' + b.needMl + ' ml' + (b.haveMl ? ', rack has ' + b.haveMl + ' ml' : '') + ')');
     });
     if (list.mixers.length) lines.push('', 'Poured by hand:');
     list.mixers.forEach(function (m) {
@@ -467,7 +467,7 @@
       if (!draft.recipes[id]) draft.recipes[id] = clone(profile.recipes[id]);
     });
     onDraftChange();
-    showNotice(profile.name + ' is in the draft. Publish to send it to James, then fill the rack.');
+    showNotice('');
   }
 
   function inventStatus(message, isError) {
@@ -537,7 +537,7 @@
 
   function openOwn() {
     if (!state.profiles) return;
-    state.own = {drinks: []};
+    state.own = {drinks: [], extra: []};
     $('own-name').value = '';
     var drinks = state.profiles.drinks;
     var pick = $('own-pick');
@@ -593,7 +593,22 @@
       ]));
     });
     var names = Object.keys(bottles);
-    $('own-bottles').textContent = 'Bottles for James: ' + names.length + ' of ' + state.schema.maxSlots + (names.length ? ' (' + names.join(', ') + ')' : '');
+    // Second bottles go only in slots the drinks leave free.
+    var own = state.own;
+    own.extra = own.extra.filter(function (n) { return bottles[n]; }).slice(0, Math.max(0, state.schema.maxSlots - names.length));
+    var rack = names.concat(own.extra);
+    $('own-bottles').textContent = 'Bottles for James: ' + rack.length + ' of ' + state.schema.maxSlots + ' slots' + (rack.length ? ' (' + rack.join(', ') + ')' : '');
+    var more = $('own-extra');
+    more.innerHTML = '';
+    more.hidden = !names.length;
+    names.forEach(function (n) {
+      var add = button('+ another ' + n, function () { own.extra.push(n); renderOwn(); });
+      add.disabled = rack.length >= state.schema.maxSlots;
+      more.appendChild(add);
+      if (own.extra.indexOf(n) !== -1) {
+        more.appendChild(button('− ' + n, function () { own.extra.splice(own.extra.indexOf(n), 1); renderOwn(); }));
+      }
+    });
     $('own-save').disabled = !state.own.drinks.length;
   }
 
@@ -634,7 +649,7 @@
       $('own-name').focus();
       return;
     }
-    api('POST', '/api/admin/profiles', {own: {name: name, drinks: state.own.drinks}})
+    api('POST', '/api/admin/profiles', {own: {name: name, drinks: state.own.drinks, extra: state.own.extra}})
       .then(function (result) {
         closeOwn();
         state.profileId = result.id;
@@ -664,6 +679,17 @@
       .catch(function (e) {
         if (e.message !== 'unauthorized') inventStatus(e.message, true);
       });
+  }
+
+  // One press: the plan's bottles, measures and drinks go to James.
+  function setUp(profile) {
+    var rack = profile.bottles.map(function (b, i) {
+      return (i + 1) + '. ' + (b.name === 'empty' ? 'empty' : b.name) + ' - ' + b.serving + ' ml measure';
+    });
+    var unsaved = isDirty() ? '\n\nYour other unsaved changes are sent too.' : '';
+    if (!confirm('Set James up for "' + profile.name + '"?\n\n' + rack.join('\n') + unsaved)) return;
+    useProfile(profile);
+    publish();
   }
 
   function renderProfiles() {
@@ -702,14 +728,14 @@
           profile.id === 'new' ? button('Add to list', addInvented) : null,
           profile.id === 'new' ? button('Abandon', abandonInvented) : null,
           profile.id !== 'new' ? button('Delete', function () { removeProfile(profile); }, 'btn--danger btn--small') : null,
-          profile.id === 'new' ? null : button('Use this profile', function () { useProfile(profile); }, ''),
+          button('Set James up like this', function () { setUp(profile); }, ''),
         ]),
       ]),
       el('h3', {text: 'Shopping list'}),
       el('pre', {class: 'shopping', text: text}),
-      el('h3', {text: 'Fill the rack'}),
+      el('h3', {text: 'Set up the machine'}),
       el('ol', {}, profile.bottles.map(function (b) {
-        return el('li', {text: b.name === 'empty' ? 'leave empty' : b.name + ' (' + b.serving + ' ml pourer)'});
+        return el('li', {text: (b.name === 'empty' ? 'leave empty' : b.name) + ' (' + b.serving + ' ml measure)'});
       })),
       profile.changes.length ? el('ul', {class: 'notice'}, profile.changes.map(function (c) { return el('li', {text: c}); })) : null,
       el('h3', {text: 'Drinks'}),
@@ -745,6 +771,11 @@
     $('add-slot').disabled = draft.bottles.length >= maxSlots;
 
     if (!draft.bottles.length) list.innerHTML = '<p class="empty-state">No slots. Add one per servo (the device has ' + maxSlots + ').</p>';
+
+    var small = draft.bottles.filter(function (b) { return Number(b.serving) === 25; }).length;
+    if (draft.bottles.length === maxSlots && small !== 4) {
+      list.appendChild(el('p', {class: 'notice notice--error', text: 'James has four 25 ml and two 50 ml measures; this has ' + small + ' and ' + (maxSlots - small) + '.'}));
+    }
 
     draft.bottles.forEach(function (bottle, slot) {
       var live = device && device.bottles ? device.bottles[slot] : null;

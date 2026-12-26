@@ -173,5 +173,14 @@ export function parseOwnList(input) {
     if (!result.ok) return {error: result.problem};
     drinks.push(result.drink);
   }
-  return {profile: {name, description: text(input.description).slice(0, 160), bottles: bottlesOf(drinks), drinks}};
+  // Spare slots may hold another of a bottle the drinks use.
+  const used = bottlesOf(drinks);
+  const extra = [];
+  for (const wanted of Array.isArray(input.extra) ? input.extra : []) {
+    const found = used.find((n) => key(n) === key(text(wanted)));
+    if (!found) return {error: `no drink uses the extra bottle ${text(wanted)}`};
+    extra.push(found);
+  }
+  if (used.length + extra.length > MAX_SLOTS) return {error: `James has only ${MAX_SLOTS} slots`};
+  return {profile: {name, description: text(input.description).slice(0, 160), bottles: [...used, ...extra], drinks}};
 }

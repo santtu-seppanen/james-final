@@ -30,11 +30,11 @@ export function parseProfile(input, allowed) {
   if (!name) return {error: 'the profile has no name'};
 
   const bottles = Array.isArray(input.bottles) ? input.bottles.map((b) => byKey.get(bottleKey(b))) : [];
-  if (bottles.length !== MAX_SLOTS || new Set(bottles).size !== MAX_SLOTS || bottles.includes(undefined)) {
-    return {error: `bottles must be ${MAX_SLOTS} different names from the list`};
+  if (!bottles.length || bottles.length > MAX_SLOTS || bottles.includes(undefined)) {
+    return {error: `bottles must be 1-${MAX_SLOTS} names from the list`};
   }
 
-  if (!Array.isArray(input.drinks) || input.drinks.length < 3 || input.drinks.length > 8) return {error: 'there must be 3-8 drinks'};
+  if (!Array.isArray(input.drinks) || input.drinks.length < 1 || input.drinks.length > 8) return {error: 'there must be 1-8 drinks'};
   const used = new Set();
   const drinks = [];
   for (const d of input.drinks) {
@@ -70,7 +70,7 @@ export function parseProfile(input, allowed) {
       ingredients,
     });
   }
-  const idle = bottles.filter((b) => !used.has(b));
+  const idle = [...new Set(bottles)].filter((b) => !used.has(b));
   if (idle.length) return {error: `no drink uses ${idle.join(', ')}`};
   return {profile: {name, description: text(input.description, 160), bottles, drinks}};
 }
@@ -82,10 +82,10 @@ function schemaFor(allowed) {
   return object({
     name: string('Short, fun name of the profile, at most 40 characters.'),
     description: string('One sentence about the evening.'),
-    bottles: {type: 'array', description: `Exactly ${MAX_SLOTS} different bottles.`, items: {type: 'string', enum: allowed}},
+    bottles: {type: 'array', description: `One entry per slot, 1-${MAX_SLOTS}; a bottle may be listed twice.`, items: {type: 'string', enum: allowed}},
     drinks: {
       type: 'array',
-      description: '4-6 drinks.',
+      description: 'Usually 4-6 drinks.',
       items: object({
         friendlyname: string('Name of the drink.'),
         garnish: string('Fruit or other garnish in English, e.g. "Lime wedge", or empty.'),
@@ -111,7 +111,7 @@ The host describes the evening like this:
 ${wish}
 </evening>
 
-Make a drink profile for it: pick exactly ${MAX_SLOTS} bottles for the rack and 4-6 drinks that are good with them. Every bottle must be used in at least one drink.
+Make a drink profile for it: fill the ${MAX_SLOTS} slots of the rack and give 4-6 drinks that are good with them. Every bottle must be used in at least one drink. The same bottle may take two or more slots when a lot of it will go. If the host only wants a drink or two, use fewer slots and drinks.
 - Rack bottles come only from this list: ${allowed.join(', ')}.
 - Amounts from the rack are multiples of 50 ml, except limejuice and syrup, which are multiples of 25 ml.
 - Carbonated mixers (tonic, cola, soda, sparkling wine...) never go in the rack: list them as ingredients with manual true.

@@ -242,3 +242,5 @@ input[type='checkbox'] { min-height: 0; width: 20px; height: 20px; }
 #profile-glasses { flex: 0 0 90px; width: 90px; }
 #invent-form { margin-top: 12px; }
 #invent-wish { flex: 1; min-width: 0; }
+.own-extra { flex-wrap: wrap; }
+.own-extra[hidden] { display: none; }

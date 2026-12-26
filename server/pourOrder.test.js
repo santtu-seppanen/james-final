@@ -55,3 +55,24 @@ describe('pourProblem', () => {
     expect(pourProblem(undefined, loaded)).toMatch('Nothing');
   });
 });
+
+describe('the same bottle in two slots', () => {
+  const rack = (first, second) => [
+    {name: 'vodka', serving: 50, capacity: first},
+    {name: 'vodka', serving: 50, capacity: second},
+  ];
+  const drink = [{name: 'vodka', serving: 100}];
+
+  it('pours from the second once the first is dry', () => {
+    expect(pourProblem(drink, rack(0, 700))).toBeNull();
+    expect(planPour(drink, rack(0, 700)).steps).toEqual([{slot: 1, pours: 2, startSlot: 0}]);
+  });
+
+  it('shares a serving neither holds alone', () => {
+    expect(planPour(drink, rack(60, 50)).steps).toEqual([
+      {slot: 0, pours: 1, startSlot: 0},
+      {slot: 1, pours: 1, startSlot: 1},
+    ]);
+    expect(pourProblem(drink, rack(60, 40))).toMatch('not enough left');
+  });
+});

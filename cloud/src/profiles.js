@@ -54,48 +54,51 @@ const GARNISHES = [
   {name: 'salt for the rim', match: /\bsalt\b/i, glasses: 100, unit: 'packs'},
 ];
 
-// Which slot gets what. The pour size is that of the optic in the slot, so it
-// stays where it is unless a bottle can't do without another. A bottle already
-// in the rack keeps its slot.
-export function arrange(wanted, current) {
-  const slots = Array.from({length: MAX_SLOTS}, (_, i) => ({
-    now: current[i] ?? null,
-    serving: Number(current[i]?.serving) || 50,
-    name: null,
-  }));
+// James has four 25 ml measures and two 50 ml ones. They can be moved from
+// slot to slot, but there are never more or fewer of either.
+export const MEASURES = {25: 4, 50: 2};
+
+// Which slot gets what. A bottle already in the rack keeps its slot (the Pi
+// knows how much is left in it by the slot), and the measures move to suit:
+// the 50 ml ones go to what is poured the most. `volume` is {name: ml}; `fine`
+// names what has to be poured in 25s.
+export function arrange(wanted, current, volume = {}, fine = NEEDS_25) {
+  const slots = Array.from({length: MAX_SLOTS}, (_, i) => ({now: current[i] ?? null, name: null, serving: null}));
   const left = [...wanted];
   const place = (name, slot) => {
     slot.name = name;
     left.splice(left.indexOf(name), 1);
   };
-  const fits = (name, slot) => !NEEDS_25.has(name) || slot.serving === 25;
   for (const name of [...left]) {
-    const slot = slots.find((s) => !s.name && s.now && bottleKey(s.now.name) === bottleKey(name) && fits(name, s));
+    const slot = slots.find((s) => !s.name && s.now && bottleKey(s.now.name) === bottleKey(name));
     if (slot) place(name, slot);
   }
-  // The fussy ones first, then juices to the big pour and spirits to the small.
-  const rank = (name) => (NEEDS_25.has(name) ? 0 : JUICES.has(name) ? 1 : 2);
-  for (const name of [...left].sort((a, b) => rank(a) - rank(b))) {
-    const free = slots.filter((s) => !s.name);
-    if (!free.length) break;
-    const want = NEEDS_25.has(name) || !JUICES.has(name) ? 25 : 50;
-    place(name, free.find((s) => s.serving === want) ?? free[0]);
-  }
+  for (const name of [...left]) place(name, slots.find((s) => !s.name));
+
+  // Bigger measure: poured the most, juice before spirit; then free slots;
+  // then whatever else can take it. A slot that has it already wins a tie.
+  const has50 = (s) => Number(s.now?.serving) === 50;
+  const amount = (s) => (volume[s.name] ?? 0) / slots.filter((o) => o.name === s.name).length;
+  const big = slots
+    .filter((s) => !s.name || !fine.has(s.name))
+    .sort((a, b) => Boolean(b.name) - Boolean(a.name) || (a.name ? amount(b) - amount(a) || JUICES.has(b.name) - JUICES.has(a.name) : 0) || has50(b) - has50(a))
+    .slice(0, MEASURES[50]);
+  for (const s of slots) s.serving = big.includes(s) ? 50 : 25;
 
   const changes = [];
   const bottles = slots.map((s, i) => {
     const name = s.name ?? 'empty';
-    const serving = NEEDS_25.has(name) ? 25 : s.serving;
-    if (s.now && serving !== Number(s.now.serving)) changes.push(`Slot ${i + 1}: fit a ${serving} ml pourer for ${name}`);
+    if (s.now && s.serving !== Number(s.now.serving)) changes.push(`Slot ${i + 1}: move a ${s.serving} ml measure here`);
     const same = s.now && bottleKey(s.now.name) === bottleKey(name);
-    return {name, serving, capacity: same ? Number(s.now.capacity) : name === 'empty' ? 0 : packageMl(name)};
+    return {name, serving: s.serving, capacity: name === 'empty' ? 0 : same ? Number(s.now.capacity) : packageMl(name)};
   });
   return {bottles, changes};
 }
 
 // What to buy for `glasses` drinks, taken as spread evenly over the profile's
 // list. `levels` is what the rack holds now: {name: ml}.
-export function shoppingList(drinks, glasses, levels = {}) {
+// `rack` is the profile's bottles, one name for each slot it takes.
+export function shoppingList(drinks, glasses, levels = {}, rack = []) {
   const need = {};
   const byHand = {};
   for (const d of drinks) {
@@ -107,7 +110,10 @@ export function shoppingList(drinks, glasses, levels = {}) {
   const bottles = Object.entries(need).map(([name, ml]) => {
     const have = levels[name] || 0;
     const size = packageMl(name);
-    return {name, needMl: Math.ceil(ml), haveMl: have, packageMl: size, buy: Math.max(0, Math.ceil((ml - have) / size))};
+    // In several slots there has to be a bottle for each.
+    const slots = rack.filter((n) => n === name).length;
+    const want = slots > 1 ? Math.max(ml, slots * size) : ml;
+    return {name, needMl: Math.ceil(ml), haveMl: have, packageMl: size, slots: Math.max(1, slots), buy: Math.max(0, Math.ceil((want - have) / size))};
   });
   const mixers = Object.entries(byHand).map(([name, ml]) => {
     const size = MIXER_ML[name] ?? MIXER_ML.default;
@@ -133,7 +139,14 @@ export function customSpec(id, {name, description, bottles, drinks}) {
 // `config` is the current one (bottles included), `levels` the device's.
 export function profileView(p, config, levels, glasses) {
   const recipes = p.recipes ?? Object.fromEntries(p.drinks.map((id) => [id, DRINKS[id]]));
-  const {bottles, changes} = arrange(p.bottles, config?.bottles ?? []);
+  // Recipes already on the menu in 25s must stay pourable.
+  const fine = new Set(NEEDS_25);
+  for (const r of Object.values(config?.recipes ?? {})) {
+    for (const ing of r.ingredients) if (!ing.manual && ing.serving % 50) fine.add(ing.name);
+  }
+  const shopping = shoppingList(Object.values(recipes), glasses, levels, p.bottles);
+  const volume = Object.fromEntries(shopping.bottles.map((b) => [b.name, b.needMl]));
+  const {bottles, changes} = arrange(p.bottles, config?.bottles ?? [], volume, fine);
   const available = [...(config?.availableBottles ?? [])];
   for (const name of [...p.bottles, 'empty']) {
     if (!available.some((n) => bottleKey(n) === bottleKey(name))) available.push(name);
@@ -147,7 +160,7 @@ export function profileView(p, config, levels, glasses) {
     changes,
     availableBottles: available,
     recipes,
-    shopping: shoppingList(Object.values(recipes), glasses, levels),
+    shopping,
   };
 }
 

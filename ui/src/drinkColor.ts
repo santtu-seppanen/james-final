@@ -123,10 +123,13 @@ export function availability(recipe: Recipe, bottles: Bottle[]): Availability {
   const low: string[] = [];
   for (const ing of recipe.ingredients) {
     if (ing.manual) continue;
-    const bottle = findBottle(bottles, ing.name);
-    if (!bottle || Number(bottle.capacity) < Number(ing.serving)) {
+    // The same bottle may be in several slots.
+    const key = normaliseName(ing.name);
+    const mine = bottles.filter((b) => normaliseName(b.name) === key);
+    const left = mine.reduce((sum, b) => sum + Number(b.capacity), 0);
+    if (!mine.length || left < Number(ing.serving)) {
       missing.push(ing.name);
-    } else if (bottleLevel(bottle).isLow) {
+    } else if (mine.every((b) => bottleLevel(b).isLow || bottleLevel(b).isEmpty)) {
       low.push(ing.name);
     }
   }

@@ -117,7 +117,10 @@ function validateRecipes(input, availableByKey, bottles, errors) {
   }
   var loadedByKey = {};
   bottles.forEach(function (b) {
-    if (b) loadedByKey[bottleKey(b.name)] = b;
+    if (!b) return;
+    // In several slots: the smallest pour size is the one amounts must suit.
+    var other = loadedByKey[bottleKey(b.name)];
+    if (!other || b.serving < other.serving) loadedByKey[bottleKey(b.name)] = b;
   });
 
   var out = {};

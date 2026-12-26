@@ -49,14 +49,19 @@ test('a shopping list always has six bottles for James, and the fruit', () => {
   assert.ok(PROFILES.every((p) => p.bottles.length === 6));
 });
 
-test('a bottle already in the rack keeps its slot, and pourers only change when they must', () => {
-  const current = rack([25, 50, 50, 50, 50, 50]);
-  current[2] = {name: 'vodka', serving: 50, capacity: 700};
-  const {bottles, changes} = arrange(['vodka', 'cranberry', 'limejuice'], current);
+test('the measures are always four 25 and two 50, moved to what is poured most', () => {
+  for (const p of profilesFor({bottles: rack([25, 50, 50, 25, 50, 50]), recipes: {}, availableBottles: []}, {}, 30)) {
+    assert.deepEqual(p.bottles.map((b) => b.serving).sort(), [25, 25, 25, 25, 50, 50], p.id);
+    assert.ok(p.bottles.every((b) => !['limejuice', 'syrup'].includes(b.name) || b.serving === 25), p.id);
+  }
+  const current = rack([25, 25, 25, 25, 50, 50]);
+  current[2] = {name: 'vodka', serving: 25, capacity: 700};
+  const {bottles, changes} = arrange(['vodka', 'cranberry', 'limejuice'], current, {cranberry: 900, vodka: 500, limejuice: 100});
   assert.equal(bottles[2].name, 'vodka');
-  assert.equal(bottles[0].name, 'limejuice');
-  assert.deepEqual(changes, []);
-  assert.equal(arrange(['limejuice'], rack([50, 50])).changes.length, 1);
+  assert.equal(bottles[2].serving, 50);
+  assert.equal(bottles.find((b) => b.name === 'cranberry').serving, 50);
+  assert.equal(bottles.find((b) => b.name === 'limejuice').serving, 25);
+  assert.ok(changes.length);
 });
 
 test('the shopping list takes off what the rack already holds', () => {

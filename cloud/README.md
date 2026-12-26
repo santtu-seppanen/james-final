@@ -48,8 +48,11 @@ Pi's Node 10 `require()`s them, so both sides validate with the same code.
 A profile (`src/profiles.js`: Jetset, Saunailta, Pysty pikkurilli, ...) is an
 evening's theme: what goes in the six slots and which drinks of
 `src/catalog.js` that makes. The Profiles tab shows the shopping list for a
-number of drinks, less what the rack already holds, and "Use this profile" puts
-the bottles and drinks in the draft. Nothing changes until it is published.
+number of drinks, less what the rack already holds, and "Set James up like this"
+publishes the bottles, measures and drinks.
+
+There are four 25 ml measures and two 50 ml ones, and six slots. The measures
+move between slots, so every plan says which goes where.
 
 A shopping list is always the six bottles for James, the mixers poured by
 hand, fruit and garnish, ice and straws.
