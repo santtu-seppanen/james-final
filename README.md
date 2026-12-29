@@ -31,7 +31,7 @@
 2. Pour asks for the glass and `POST`s `{drink: id}` to `/drinkme` (shot mode:
    `{bottle}` to `/shots`). The server refuses what the bottles can't give.
 3. **`server/pourOrder.js`** turns the recipe into doses, spirits first:
-   `ingredient.serving / bottle.serving` servo openings (6 s open, 10 s a dose).
+   `ingredient.serving / bottle.serving` servo openings (open 4 s for 25 ml and 6 s for 50 ml, 10 s a dose).
 4. **`server/pourer.js`** pours them one at a time, with or without the
    carriage, through `server/servos.js`. Stop on the pouring screen
    (`POST /api/stop`), a restart and a shutdown all close the open optic first.

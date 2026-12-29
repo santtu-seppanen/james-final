@@ -7,7 +7,8 @@
 const actuatorModule = require('./actuator');
 
 const DOSE_MS = 10000; // an open optic, and time for it to drain and refill
-const OPEN_MS = 6000; // a full dose
+const OPEN_MS = 4000; // a full dose
+const BIG_OPEN_MS = 6000; // a full dose of a 50 ml measure, slower to drain
 
 class Stopped extends Error {}
 
@@ -91,4 +92,4 @@ function createPourer(options) {
   return {pour, stop, estimateMs, busy: () => job !== null};
 }
 
-module.exports = {createPourer, Stopped, DOSE_MS, OPEN_MS};
+module.exports = {createPourer, Stopped, DOSE_MS, OPEN_MS, BIG_OPEN_MS};

@@ -18,7 +18,7 @@ const ai = require('./ai');
 const gpio = require('./gpio');
 const levels = require('./levels');
 const {localOnly} = require('./local-only');
-const {createPourer, Stopped, OPEN_MS} = require('./pourer');
+const {createPourer, Stopped, OPEN_MS, BIG_OPEN_MS} = require('./pourer');
 const {watchNetwork} = require('./network');
 const pourOrder = require('./pourOrder');
 const servoPins = Object.values(require('./servos_config.json'));
@@ -131,7 +131,7 @@ function dosesFor(pours, servingMl) {
   const doses = [];
   for (let left = pours; left > 0; left--) {
     const share = Math.min(left, 1);
-    doses.push({openMs: share * OPEN_MS, ml: share * servingMl});
+    doses.push({openMs: share * (servingMl > 25 ? BIG_OPEN_MS : OPEN_MS), ml: share * servingMl});
   }
   return doses;
 }
