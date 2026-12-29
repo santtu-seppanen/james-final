@@ -55,6 +55,11 @@ sudo sed -i '/^# >>> James/,/^# <<< James/d; /^# Keeps the stepper driver/d; /^g
 # The kernel has the SD card and ext4 drivers built in, so it needs no
 # initramfs (14 MB to load and unpack). There is no camera to look for.
 sudo sed -i 's/^auto_initramfs=1/auto_initramfs=0/; s/^camera_auto_detect=1/camera_auto_detect=0/' $CONFIG
+# A steady CPU clock: the servo pulses are timed by software, and a changing
+# clock makes them jitter, which the servos buzz at.
+echo 'w /sys/devices/system/cpu/cpufreq/policy0/scaling_governor - - - - performance' |
+  sudo tee /etc/tmpfiles.d/james.conf > /dev/null
+sudo systemd-tmpfiles --create /etc/tmpfiles.d/james.conf
 # Camera and video codec drivers, which nothing here uses.
 printf 'blacklist %s\n' bcm2835_codec bcm2835_v4l2 bcm2835_isp | sudo tee /etc/modprobe.d/james.conf > /dev/null
 # The boot partition is checked and mounted when something opens it, not at boot.
