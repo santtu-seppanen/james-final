@@ -31,7 +31,7 @@
 2. Pour asks for the glass and `POST`s `{drink: id}` to `/drinkme` (shot mode:
    `{bottle}` to `/shots`). The server refuses what the bottles can't give.
 3. **`server/pourOrder.js`** turns the recipe into doses, spirits first:
-   `ingredient.serving / bottle.serving` servo openings of 8 s each.
+   `ingredient.serving / bottle.serving` servo openings (8 s open, 12 s a dose).
 4. **`server/pourer.js`** pours them one at a time, with or without the
    carriage, through `server/servos.js`. Stop on the pouring screen
    (`POST /api/stop`), a restart and a shutdown all close the open optic first.
@@ -88,7 +88,7 @@ its home position, visits the optic of each ingredient and comes back.
 `server/actuator.js` plans the trip; `server/actuator.py` steps the PiBot
 TMC5160 (STEP/DIR/EN, EN active low, logic jumper on 3.3 V). An optic opens
 only after the driver has confirmed the position, and the glass waits the full
-8 s cycle before it moves on. If anything fails the pour stops, the motor is
+12 s cycle before it moves on. If anything fails the pour stops, the motor is
 let go and the screen says so. Every pour starts by finding the HOME switch.
 
 It is off by default: James then pours without moving the glass, as before.

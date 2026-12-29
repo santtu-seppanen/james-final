@@ -90,9 +90,11 @@ fs.watchFile(RECIPES, {interval: 1000}, reload);
 // ---- Pouring ----
 
 // Odd slots are mounted the other way round. Pulse lengths in microseconds.
+// The arm is lifted 33 degrees (1.9 cm at the trigger, found by pouring water
+// from slot 0) and stays there for the whole pour: easing off closes too soon.
 const PULSES = [
-  {open: 2000, hold: 1800, close: 1300},
-  {open: 800, hold: 1000, close: 1500},
+  {open: 1665, hold: 1665, close: 1300},
+  {open: 1135, hold: 1135, close: 1500},
 ];
 // Fine tuning in degrees for each slot, for arms that don't sit quite level:
 // an arm goes on its spline only in steps of some 14 degrees.
