@@ -1,0 +1,28 @@
+[Unit]
+Description=James kiosk browser
+Wants=james.service
+# Not after systemd-user-sessions.service: that one waits for the Wi-Fi.
+After=systemd-logind.service seatd.service dbus.socket run-jamesfast.mount
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+
+[Service]
+User=pi
+# A real login session on tty1: it is what lets Cage use the screen and touch.
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+# The quicker copies, if there are any (scripts/fast-image.sh).
+Environment=LD_LIBRARY_PATH=/run/jamesfast/lib
+ExecStart=/home/pi/james-final/scripts/kiosk.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target

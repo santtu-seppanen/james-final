@@ -1,0 +1,15 @@
+{
+  "enabled": false,
+  "pins": {"step": 17, "dir": 27, "enable": 22, "home": 23},
+  "invertDir": false,
+  "useEndSwitch": false,
+  "stepsPerMm": 40,
+  "travelMm": 800,
+  "parkMm": 5,
+  "speedMmS": 80,
+  "accelMmS2": 150,
+  "homeSpeedMmS": 30,
+  "settleMs": 500,
+  "slotPositionsMm": [null, null, null, null, null, null],
+  "shotSpacingMm": null
+}

@@ -1,0 +1,22 @@
+{
+  "name": "socket-server-james",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "jest",
+    "report": "node reporter.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/santtu-seppanen/james-final.git"
+  },
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "jest": "^30.5.2"
+  }
+}

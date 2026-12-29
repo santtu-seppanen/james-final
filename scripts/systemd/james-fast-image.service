@@ -1,0 +1,14 @@
+[Unit]
+Description=James keeps the compressed copy up to date
+After=kiosk.service
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+# Nothing to do unless Node, the browser or the graphics libraries were updated.
+ExecStartPre=/bin/sh /home/pi/james-final/scripts/wait-for-screen.sh 240
+ExecStart=/bin/sh /home/pi/james-final/scripts/fast-image.sh
+
+[Install]
+WantedBy=graphical.target

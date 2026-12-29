@@ -1,0 +1,16 @@
+[Unit]
+Description=James's compressed copy of the browser and Node (scripts/fast-image.sh)
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Conflicts=umount.target
+Before=umount.target
+ConditionPathExists=/var/lib/james/fast.sqfs
+
+[Mount]
+What=/var/lib/james/fast.sqfs
+Where=/run/jamesfast
+Type=squashfs
+Options=loop,ro
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=James brings the Wi-Fi back if its chip did not start
+
+[Service]
+ExecStart=/bin/sh /home/pi/james-final/scripts/wifi-rescue.sh
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
