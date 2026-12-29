@@ -1,4 +1,4 @@
-const {isAlcohol, shotBottles} = require('./shots');
+const {isShotDrink, shotBottles} = require('./shots');
 
 describe('shotBottles', () => {
   const bottles = [
@@ -19,10 +19,10 @@ describe('shotBottles', () => {
   });
 });
 
-test('knows the soft bottles from the alcohol', () => {
-  const soft = ['syrup', 'orangejuice', 'lime juice', 'cranberry', 'tonic', 'coke', 'grenadine', 'orgeat', 'elderflower cordial', 'raspberry syrup'];
-  const alcohol = ['vodka', 'coffee liqueur', 'triplesec', 'raspberry liqueur', 'apricot brandy', 'creme de cacao', 'baileys', 'salmiakki', 'coconut rum'];
-  expect(soft.filter(isAlcohol)).toEqual([]);
-  expect(alcohol.filter((name) => !isAlcohol(name))).toEqual([]);
-  expect(shotBottles([{name: 'applejuice', serving: 25, capacity: 850}])).toEqual([]);
+test('offers what is drunk as shots, not sweet liqueurs or juices', () => {
+  const yes = ['vodka', 'Rum', 'white rum', 'whiskey', 'jaloviina', 'cognac', 'aquavit', 'akvavit', 'salmiakki', 'fernet'];
+  const no = ['baileys', 'amaretto', 'triplesec', 'coffee liqueur', 'coconut rum', 'apricot brandy', 'bols', 'aperol', 'sweet vermouth', 'limejuice', 'syrup'];
+  expect(yes.filter((name) => !isShotDrink(name))).toEqual([]);
+  expect(no.filter(isShotDrink)).toEqual([]);
+  expect(shotBottles([{name: 'baileys', serving: 25, capacity: 700}])).toEqual([]);
 });

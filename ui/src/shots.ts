@@ -3,12 +3,12 @@ import {normaliseName} from './drinkColor';
 
 // Shot mode ("5 viinaa"): five shot glasses on the belt, filled one at a
 // time from one bottle. Same rule as server/shots.js: 25 ml bottles of
-// alcohol with enough left for all five glasses.
+// something drunk as shots, with enough left for all five glasses.
 export const SHOT_COUNT = 5;
 export const SHOT_PREFIX = 'shot:';
 
-// What isn't alcohol. Keep the same as in server/shots.js.
-const SOFT = /juice|mehu|syrup|siirappi|cordial|soda|lemonade|tonic|water|energy|grenadine|orgeat|gingerbeer|gingerale|^(coke|cola|sprite|cranberry|orange|lemon|lime|pineapple|apple|milk|coffee|espresso)$/;
+// What people drink as shots. Keep the same as in server/shots.js.
+const SHOTS = /^((white|dark|gold|silver|spiced)?(rum|tequila)|vodka|gin|mezcal|whiske?y|bourbon|scotch|jaloviina|jallu|cognac|brandy|calvados|grappa|cacha[cç]a|pisco|aguardiente|koskenkorva|kossu|viina|a[kq][uv]avit|salmiakki(kossu)?|fernet(branca)?|j[aä]germeister|minttu|sambuca)$/;
 
 // One pseudo-recipe per bottle name so the carousel and the pour screens can
 // treat a shot bottle like any other drink.
@@ -18,7 +18,7 @@ export function shotRecipes(bottles: Bottle[]): Recipe[] {
   for (const bottle of bottles) {
     const name = String(bottle.name);
     if (name.toLowerCase() === 'empty' || seen.has(name.toLowerCase())) continue;
-    if (SOFT.test(normaliseName(name))) continue;
+    if (!SHOTS.test(normaliseName(name))) continue;
     if (Number(bottle.serving) !== 25 || Number(bottle.capacity) < 25 * SHOT_COUNT) continue;
     seen.add(name.toLowerCase());
     list.push({
