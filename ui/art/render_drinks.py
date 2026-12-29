@@ -37,6 +37,8 @@ APPLE = ((0.55, 0.03, 0.02), (0.97, 0.90, 0.62))
 
 # colors: bottom to top. cloud: 0 = clear spirit, 1 = juice you can't see through.
 DRINKS = {
+    # "AI drink": one nobody has poured yet, violet to turquoise, with sparkles.
+    'ai': dict(glass='tall', colors=['#6a3cff', '#3f7bff', '#14d0e0'], cloud=.4, ice=4, bubbles=70, sparkles=True),
     'drink': dict(glass='tall', colors=['#ff2f6d', '#ff8a1f', '#ffc53d'], cloud=.25, ice=5, fruit=ORANGE, mint=True, straw='#ffffff'),
     'mikahakkinen': dict(glass='tall', colors=['#e8123f', '#ff5c7c', '#ffb3c0'], cloud=.1, ice=5, fruit=LIME, bubbles=70),
     'whiskey': dict(glass='rocks', colors=['#d9730f', '#f0a030'], cloud=0, ice=1, fill=.52),
@@ -394,6 +396,9 @@ def build(name, d):
         at = Vector((-.25, -.3, h + .02))
         add('cherry', bm, solid('cherry', (.55, .005, .015, 1), .08, .15), 180).location = at
         tube([at + Vector((.02 * i * i * .25, 0, .17 + .1 * i)) for i in range(7)], .014, solid('stem', (.12, .10, .02, 1)))
+    if d.get('sparkles'):
+        for x, z, size in [(1.15, h + .15, .34), (-1.15, h - .25, .22), (1.0, .9, .18)]:
+            sparkle((x, -.2, z), size)
     if d.get('salt'):
         salt = solid('salt', (1, 1, 1, 1), .5)
         salt.node_tree.nodes['Principled BSDF'].inputs['Emission Color'].default_value = (1, 1, 1, 1)
@@ -411,6 +416,25 @@ def build(name, d):
     return h, (z0 + top) / 2, top - z0
 
 
+def sparkle(location, size):
+    """A four-pointed star that shines by itself."""
+    m, _, _, p = material('sparkle')
+    p.inputs['Base Color'].default_value = (.9, .93, 1, 1)
+    p.inputs['Emission Color'].default_value = (.85, .9, 1, 1)
+    p.inputs['Emission Strength'].default_value = .9
+    bm = bmesh.new()
+    front, back = bm.verts.new((0, -.18, 0)), bm.verts.new((0, .18, 0))
+    ring = []
+    for i in range(8):
+        a, r = math.pi / 2 + i * math.pi / 4, 1 if i % 2 == 0 else .22
+        ring.append(bm.verts.new((r * math.cos(a), 0, r * math.sin(a))))
+    for i in range(8):
+        bm.faces.new((front, ring[i], ring[(i + 1) % 8]))
+        bm.faces.new((back, ring[(i + 1) % 8], ring[i]))
+    ob = add('sparkle', bm, m, 1)
+    ob.location, ob.scale = location, (size,) * 3
+
+
 def rounded(points, steps=6):
     """Catmull-Rom through the points, so a curved glass has no corners."""
     pts = [points[0], *points, points[-1]]
@@ -425,9 +449,12 @@ def rounded(points, steps=6):
 
 def scene(name):
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    studio(*build(name, DRINKS[name]))
+
+
+def studio(h, wet_mid, wet_h):
+    """Lights, camera and render settings for something `h` high."""
     sc = bpy.context.scene
-    d = DRINKS[name]
-    h, wet_mid, wet_h = build(name, d)
     mid = h * .52
 
     # Dark field, like a bar photo: two tall strips draw the edges of the
@@ -470,7 +497,7 @@ def scene(name):
     sc.render.image_settings.color_mode = 'RGBA'
 
 
-def finish(raw, dest, margin):
+def finish(raw, dest, margin, thumbs=True):
     """Crop to the drink, centre it on a square and shrink to screen size."""
     im = Image.open(raw).convert('RGBA')
     box = im.getchannel('A').point(lambda a: 255 if a > 12 else 0).getbbox()
@@ -480,6 +507,8 @@ def finish(raw, dest, margin):
     square = Image.new('RGBA', (side, side))
     square.paste(im, ((side - im.width) // 2, (side - im.height) // 2))
     square.resize((OUT_PX, OUT_PX), Image.LANCZOS).save(dest, 'WEBP', quality=84, alpha_quality=90, method=6)
+    if not thumbs:
+        return
     os.makedirs(THUMBS, exist_ok=True)
     square.resize((112, 112), Image.LANCZOS).save(os.path.join(THUMBS, os.path.basename(dest)), 'WEBP', quality=80, method=6)
 
@@ -492,5 +521,5 @@ if __name__ == '__main__':
         bpy.context.scene.render.filepath = os.path.join(out, name + '.png')
         bpy.ops.render.render(write_still=True)
         finish(os.path.join(out, name + '.png'), os.path.join(DEST, name + '.webp'),
-               1.22 if DRINKS[name]['glass'] == 'rocks' else 1.02)
+               1.22 if DRINKS[name]['glass'] == 'rocks' else 1.02, name != 'ai')
         print('rendered', name, flush=True)
