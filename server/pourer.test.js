@@ -23,33 +23,20 @@ const stop = (slot, ...openMs) => ({slot, positionMm: 100 * slot, doses: openMs.
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
-test('one optic at a time, waiting only for the same one to refill', async () => {
+test('one optic at a time, ten seconds each, a part dose held shorter', async () => {
   const {pourer, log} = setUp();
   const plan = {stops: [stop(1, 4000, 2000), stop(0, 4000)]};
-  expect(pourer.estimateMs(plan)).toBe(18000);
+  expect(pourer.estimateMs(plan)).toBe(30000);
   const done = pourer.pour(plan);
   expect(pourer.busy()).toBe(true);
-  await jest.advanceTimersByTimeAsync(18000);
+  await jest.advanceTimersByTimeAsync(30000);
   await done;
   expect(log).toEqual([
     '0 open 1', '2000 hold 1', '4000 close 1',
     '10000 open 1', '11000 hold 1', '12000 close 1',
-    '13000 open 0', '15000 hold 0', '17000 close 0',
+    '20000 open 0', '22000 hold 0', '24000 close 0',
   ]);
   expect(pourer.busy()).toBe(false);
-});
-
-test('the next pour waits for an optic that is still refilling', async () => {
-  const {pourer, log} = setUp();
-  const plan = {stops: [stop(0, 4000)]};
-  const first = pourer.pour(plan);
-  await jest.advanceTimersByTimeAsync(5000);
-  await first;
-  expect(pourer.estimateMs(plan)).toBe(10000);
-  const second = pourer.pour(plan);
-  await jest.advanceTimersByTimeAsync(10000);
-  await second;
-  expect(log.filter((l) => /open/.test(l))).toEqual(['0 open 0', '10000 open 0']);
 });
 
 test('stopping closes the open optic at once and pours nothing more', async () => {
@@ -66,11 +53,11 @@ test('stopping closes the open optic at once and pours nothing more', async () =
 test('shots move the belt between glasses, not after the last one', async () => {
   const {pourer, log} = setUp();
   const plan = {belt: true, stops: [stop(0, 4000), stop(0, 4000)]};
-  expect(pourer.estimateMs(plan)).toBe(18000);
+  expect(pourer.estimateMs(plan)).toBe(23000);
   const done = pourer.pour(plan);
-  await jest.advanceTimersByTimeAsync(18000);
+  await jest.advanceTimersByTimeAsync(23000);
   await done;
-  expect(log.filter((l) => /open|belt/.test(l))).toEqual(['0 open 0', '5000 belt', '10000 open 0']);
+  expect(log.filter((l) => /open|belt/.test(l))).toEqual(['0 open 0', '10000 belt', '13000 open 0']);
 });
 
 test('with the carriage, stopping also stops the motor and lets go of it', async () => {

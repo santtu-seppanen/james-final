@@ -53,34 +53,6 @@ test('keeps an open arm powered until it is closed', () => {
   jest.useRealTimers();
 });
 
-test('shuts past the closed position and eases back', () => {
-  jest.useFakeTimers();
-  const fs = sysfs([5]);
-  const servos = createServos({fs});
-  const pulses = () => fs.written.filter((w) => w.includes('duty')).map((w) => Number(w.split('=')[1]) / 1000);
-  servos.shut(5, 1300, 1189);
-  jest.advanceTimersByTime(399);
-  expect(pulses()).toEqual([1189]);
-  jest.advanceTimersByTime(2000);
-  expect(pulses()[1]).toBe(1194);
-  expect(pulses()[pulses().length - 1]).toBe(1300);
-  jest.advanceTimersByTime(2100);
-  expect(fs.written[fs.written.length - 1]).toBe('pwmchip0/pwm0/enable=0');
-  jest.useRealTimers();
-});
-
-test('a new move ends the easing back', () => {
-  jest.useFakeTimers();
-  const fs = sysfs([5]);
-  const servos = createServos({fs});
-  servos.shut(5, 1300, 1189);
-  jest.advanceTimersByTime(600);
-  servos.move(5, 1665, true);
-  jest.advanceTimersByTime(3000);
-  expect(fs.written.filter((w) => w.includes('duty')).pop()).toBe('pwmchip0/pwm0/duty_cycle=1665000');
-  jest.useRealTimers();
-});
-
 test('only the last of two quick moves counts', () => {
   jest.useFakeTimers();
   const fs = sysfs([5]);

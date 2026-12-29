@@ -67,14 +67,14 @@ function homeMs(config, parked) {
 }
 
 // The whole trip in ms, rounded up: the screen must not say "done" while the
-// glass is still moving. stops: [{positionMm}]; stopTimes: how long each one pours.
-function estimateMs(config, stops, stopTimes, parked) {
+// glass is still moving. stops: [{positionMm, doses: [openMs...]}].
+function estimateMs(config, stops, doseMs, parked) {
   var at = config.parkMm;
   var moving = homeMs(config, parked);
   var still = 0;
-  stops.forEach(function (stop, i) {
+  stops.forEach(function (stop) {
     moving += moveMs(config, at, stop.positionMm);
-    still += config.settleMs + stopTimes[i];
+    still += config.settleMs + stop.doses.length * doseMs;
     at = stop.positionMm;
   });
   moving += moveMs(config, at, config.parkMm);
@@ -161,9 +161,8 @@ function sleep(ms) {
   });
 }
 
-// Home, visit every stop, pour there, come back. dose(stop, openMs) opens and
-// closes the optic and resolves when it has stopped dripping: the glass never
-// moves before that,
+// Home, visit every stop, pour there, come back. dose(stop, openMs) opens the
+// optic and resolves when it has drained: the glass never moves before that,
 // and nothing is poured unless the driver has confirmed the position.
 async function runTrip(options) {
   var config = options.config;
