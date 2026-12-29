@@ -96,7 +96,7 @@ const PULSES = [
 ];
 // Fine tuning in degrees for each slot, for arms that don't sit quite level:
 // an arm goes on its spline only in steps of some 14 degrees.
-const TRIM_DEG = [25, -10, 25, -27, 14, -18];
+const TRIM_DEG = [21, -12, 26, -28, 15, -19];
 const turn = (what) => (slot) =>
   servos.move(servoPins[slot], PULSES[slot % 2][what] + Math.round(((TRIM_DEG[slot] || 0) * 2000) / 180));
 
