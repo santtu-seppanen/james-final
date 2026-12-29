@@ -4,3 +4,4 @@ __pycache__
 deploy.log
 server/james.js
 server/james-sync.js
+.wrangler/
