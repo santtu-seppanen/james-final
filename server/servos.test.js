@@ -52,6 +52,16 @@ test('only the last of two quick moves counts', () => {
   jest.useRealTimers();
 });
 
+test('never turns further than 60 degrees from the start position', () => {
+  jest.useFakeTimers();
+  const fs = sysfs([5, 6]);
+  const servos = createServos({fs});
+  servos.move(5, 2500);
+  servos.move(6, 500);
+  expect(fs.written.filter((w) => w.includes('duty'))).toEqual(['pwmchip0/pwm0/duty_cycle=2066000', 'pwmchip1/pwm0/duty_cycle=734000']);
+  jest.useRealTimers();
+});
+
 test('says which pin has no PWM', () => {
   const servos = createServos({fs: sysfs([5])});
   expect(servos.problem([5])).toBeNull();

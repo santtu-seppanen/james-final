@@ -22,7 +22,8 @@ const {createPourer, Stopped, OPEN_MS} = require('./pourer');
 const {watchNetwork} = require('./network');
 const pourOrder = require('./pourOrder');
 const servoPins = Object.values(require('./servos_config.json'));
-const servos = require('./servos').createServos();
+const {createServos, START_US} = require('./servos');
+const servos = createServos();
 const shots = require('./shots');
 const {createStats} = require('./stats');
 const statusLeds = require('./status-leds');
@@ -293,7 +294,7 @@ light(0);
 
 // All closed to begin with, one at a time so they don't all draw current at once.
 servoPins.forEach((pin, i) => {
-  setTimeout(() => pourer.busy() || servos.move(pin, 1400), 1000 * i);
+  setTimeout(() => pourer.busy() || servos.move(pin, START_US), 1000 * i);
 });
 
 // What the green and red LEDs show.

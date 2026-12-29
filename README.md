@@ -74,6 +74,9 @@ The servo pulses come from the kernel's `pwm-gpio` driver, one overlay for each
 pin. `scripts/setup-pi.sh` writes them from `servos_config.json` (BCM numbers);
 run it again and reboot whenever the servo pins change (`deploy.sh` does not).
 
+No servo is turned more than 60° from the start position (1400 µs), whatever
+it is asked (`server/servos.js`).
+
 `openServo()` turns odd slots (1, 3, 5) the opposite way from even slots,
 so each servo has to be on the slot that matches how it is mounted.
 
