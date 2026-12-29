@@ -30,7 +30,8 @@ export const fallbackBottleImage = bottleImages['bottle'];
 // 'bottle:vodka' points at a bottle picture (shot mode); anything else is a drink picture.
 export function recipeImage(recipe: {imageUrl?: string}): string {
   if (recipe.imageUrl && recipe.imageUrl.startsWith('bottle:')) {
-    return bottleImages[recipe.imageUrl.slice(7).toLowerCase()] || fallbackBottleImage;
+    // "coffee liqueur" is in coffeeliqueur.webp.
+    return bottleImages[recipe.imageUrl.slice(7).toLowerCase().replace(/[^a-z0-9]/g, '')] || fallbackBottleImage;
   }
   return (recipe.imageUrl && drinkImages[recipe.imageUrl]) || fallbackDrinkImage;
 }
