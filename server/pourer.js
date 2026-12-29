@@ -9,6 +9,17 @@ const actuatorModule = require('./actuator');
 const DOSE_MS = 10000; // an open optic, and time for it to drain and refill
 const OPEN_MS = 4000; // a full dose
 const BIG_OPEN_MS = 6000; // a full dose of a 50 ml measure, slower to drain
+const DRIP_MS = 1000; // after closing, before the glass may move
+
+// A closed optic only refills, so the glass need not wait for it: only the same
+// optic's next dose does. The longest one stop takes; `previous` is the stop
+// before it.
+function stopMs(stop, previous) {
+  const refill = (d) => DOSE_MS - d.openMs;
+  const again = previous && previous.slot === stop.slot ? refill(previous.doses[previous.doses.length - 1]) - DRIP_MS : 0;
+  const last = stop.doses[stop.doses.length - 1];
+  return Math.max(again, 0) + (stop.doses.length - 1) * DOSE_MS + last.openMs + DRIP_MS;
+}
 
 class Stopped extends Error {}
 
@@ -22,13 +33,17 @@ function createPourer(options) {
   let job = null; // {abort(error), aborted: Promise}
   const slots = options.slotCount;
   let parked = false; // the carriage is where the last trip left it: at home
+  const fullAt = []; // slot -> when its optic has refilled
 
   function estimateMs(plan) {
+    const times = plan.stops.map((stop, i) => stopMs(stop, plan.stops[i - 1]));
+    // The first optic may still be refilling from the pour before.
+    const first = plan.stops.length ? Math.max((fullAt[plan.stops[0].slot] || 0) - performance.now(), 0) : 0;
     if (options.carriage) {
-      return actuatorModule.estimateMs(options.carriage.config, plan.stops, DOSE_MS, parked);
+      return actuatorModule.estimateMs(options.carriage.config, plan.stops, times, parked) + Math.ceil(first);
     }
-    const doses = plan.stops.reduce((sum, stop) => sum + stop.doses.length, 0);
-    return doses * DOSE_MS + (plan.belt ? (plan.stops.length - 1) * options.beltMs : 0);
+    const belt = plan.belt ? (plan.stops.length - 1) * options.beltMs : 0;
+    return Math.ceil(first) + times.reduce((sum, ms) => sum + ms, 0) + belt;
   }
 
   // Resolves when everything is poured and the glass is back; rejects with
@@ -46,6 +61,8 @@ function createPourer(options) {
     const show = (slot) => options.onChange(Array.from({length: slots}, (_, i) => i === slot));
 
     const dose = async (stop, d) => {
+      const refill = (fullAt[stop.slot] || 0) - performance.now();
+      if (refill > 0) await wait(refill);
       options.onDose(stop, d);
       show(stop.slot);
       options.openServo(stop.slot);
@@ -55,8 +72,9 @@ function createPourer(options) {
         await wait(d.openMs / 2);
       } finally {
         options.closeServo(stop.slot);
+        fullAt[stop.slot] = performance.now() + DOSE_MS - d.openMs;
       }
-      await wait(DOSE_MS - d.openMs);
+      await wait(DRIP_MS);
       show(-1);
     };
 
@@ -92,4 +110,4 @@ function createPourer(options) {
   return {pour, stop, estimateMs, busy: () => job !== null};
 }
 
-module.exports = {createPourer, Stopped, DOSE_MS, OPEN_MS, BIG_OPEN_MS};
+module.exports = {createPourer, Stopped, DRIP_MS, DOSE_MS, OPEN_MS, BIG_OPEN_MS};

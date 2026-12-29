@@ -7,6 +7,9 @@ const ROOT = '/sys/class/pwm';
 const PERIOD_MS = 20; // 50 Hz, what servos expect
 const QUIET_MS = 11; // into the period: every pulse is over long before
 const IDLE_MS = 2000; // then the pulses stop, so a servo at rest doesn't buzz
+const PAST_MS = 400; // shutting: how long the arm stays past the closed position
+const STEP_US = 5; // and then comes back softly, in steps this big,
+const STEP_MS = 40; // this far apart
 // No servo turns more than 60 degrees from its middle, whatever it is asked. (A 180 degree servo: 2000 us from 500 to 2500.)
 const MID_US = 1400;
 const LIMIT_US = Math.floor((60 * 2000) / 180);
@@ -19,6 +22,7 @@ function createServos(options) {
   const idle = {}; // BCM pin -> timer that ends the pulses
   const pending = {}; // BCM pin -> timer of a change waiting for its moment
   const startedAt = {}; // BCM pin -> when its first pulse began; none while at rest
+  const returning = {}; // BCM pin -> timer of the next step of a soft return
 
   // Each overlay instance is a pwmchip of its own; the device tree says which
   // pin it drives: <controller, pin, flags>, 4 bytes each.
@@ -63,7 +67,25 @@ function createServos(options) {
   // use gets its permissions a moment later, hence the retries.
   // With stayOn the pulses go on until the next move: an arm holding an optic
   // open would sink without them.
-  function move(pin, wantedUs, stayOn, triesLeft) {
+  function move(pin, wantedUs, stayOn) {
+    clearTimeout(returning[pin]);
+    send(pin, wantedUs, stayOn);
+  }
+
+  // Closes fast to a little past the closed position, so that the optic surely
+  // starts to refill, then eases back to it.
+  function shut(pin, closedUs, pastUs) {
+    move(pin, pastUs, true);
+    const step = Math.sign(closedUs - pastUs) * STEP_US;
+    const back = (us) => {
+      const last = Math.abs(closedUs - us) <= STEP_US;
+      send(pin, last ? closedUs : us, !last);
+      if (!last) returning[pin] = wait(() => back(us + step), STEP_MS);
+    };
+    returning[pin] = wait(() => back(pastUs + step), PAST_MS);
+  }
+
+  function send(pin, wantedUs, stayOn, triesLeft) {
     const pulseUs = Math.min(Math.max(wantedUs, MID_US - LIMIT_US), MID_US + LIMIT_US);
     const tries = triesLeft === undefined ? 5 : triesLeft;
     clearTimeout(idle[pin]);
@@ -74,7 +96,7 @@ function createServos(options) {
         if (startedAt[pin] === undefined) files.writeFileSync(dir + '/enable', '1');
         startedAt[pin] = now();
       } catch (e) {
-        if (tries > 0 && e.code) pending[pin] = wait(() => move(pin, pulseUs, stayOn, tries - 1), 100);
+        if (tries > 0 && e.code) pending[pin] = wait(() => send(pin, pulseUs, stayOn, tries - 1), 100);
         else console.log('Servo on GPIO ' + pin + ': ' + e.message);
         return;
       }
@@ -85,6 +107,7 @@ function createServos(options) {
   function release(pin) {
     clearTimeout(idle[pin]);
     clearTimeout(pending[pin]);
+    clearTimeout(returning[pin]);
     if (!channels[pin]) return;
     delete startedAt[pin];
     try {
@@ -105,7 +128,7 @@ function createServos(options) {
     }
   }
 
-  return {move, release, problem, releaseAll: () => Object.keys(channels).forEach(release)};
+  return {move, shut, release, problem, releaseAll: () => Object.keys(channels).forEach(release)};
 }
 
 module.exports = {createServos};

@@ -23,6 +23,7 @@ beforeAll(async () => {
   write('bottles_config.json', [
     {name: 'vodka', serving: 25, capacity: 500, originalCapacity: 700},
     {name: 'orange juice', serving: 50, capacity: 50, originalCapacity: 1000},
+    {name: 'gin', serving: 25, capacity: 500, originalCapacity: 700},
   ]);
   write('recipes_config.json', {
     shot: {friendlyname: 'Shot', ingredients: [{name: 'vodka', serving: 50}]},
@@ -56,7 +57,7 @@ test('pours, refuses a second pour, stops, and logs what went into the glass', a
     }
   })().catch(() => {});
 
-  expect(await post('/drinkme', {drink: 'shot'})).toEqual({success: true, pourTime: 20000});
+  expect(await post('/drinkme', {drink: 'shot'})).toEqual({success: true, pourTime: 15000});
   expect((await post('/drinkme', {drink: 'shot'})).error).toMatch('still pouring');
   expect(await (await fetch(url('/api/version'))).json()).toMatchObject({pouring: true});
   expect(await post('/api/stop')).toEqual({stopped: true});
@@ -70,7 +71,7 @@ test('pours, refuses a second pour, stops, and logs what went into the glass', a
 });
 
 test('switched off in the middle of a pour, it stops pouring and logs it first', async () => {
-  await post('/shots', {bottle: 'vodka'});
+  await post('/shots', {bottle: 'gin'}); // the vodka optic is still refilling
   const code = await new Promise((resolve) => {
     server.on('exit', resolve);
     server.kill('SIGTERM');

@@ -99,9 +99,15 @@ const PULSES = [
 // Fine tuning in degrees for each slot, for arms that don't sit quite level:
 // an arm goes on its spline only in steps of some 14 degrees.
 const TRIM_DEG = [21, -12, 26, -28, 15, -19];
+const PAST_DEG = 10; // shutting goes this far past closed before settling
+const pulseFor = (slot, what) => PULSES[slot % 2][what] + Math.round(((TRIM_DEG[slot] || 0) * 2000) / 180);
 // An open arm is powered until it is closed.
-const turn = (what) => (slot) =>
-  servos.move(servoPins[slot], PULSES[slot % 2][what] + Math.round(((TRIM_DEG[slot] || 0) * 2000) / 180), what !== 'close');
+const turn = (what) => (slot) => servos.move(servoPins[slot], pulseFor(slot, what), true);
+const shut = (slot) => {
+  const closed = pulseFor(slot, 'close');
+  const past = Math.sign(PULSES[slot % 2].close - PULSES[slot % 2].open) * Math.round((PAST_DEG * 2000) / 180);
+  servos.shut(servoPins[slot], closed, closed + past);
+};
 
 const actuatorDataDir = process.env.JAMES_DATA_DIR ? DATA_DIR : '';
 const actuator = actuatorModule.loadConfig(actuatorDataDir);
@@ -113,7 +119,7 @@ const pourer = createPourer({
   slotCount: servoPins.length,
   openServo: turn('open'),
   holdServo: turn('hold'),
-  closeServo: turn('close'),
+  closeServo: shut,
   carriage: actuator.enabled ? {config: actuator, driver: actuatorModule.createDriver({dataDir: actuatorDataDir})} : null,
   // Without the carriage nothing moves the shot glasses, unless JAMES_BELT_CMD
   // in .env is a shell command that does; JAMES_BELT_MS is how long it takes.
@@ -301,7 +307,7 @@ light(0);
 // The start position is closed. One at a time, so they don't all draw current at
 // once.
 servoPins.forEach((pin, slot) => {
-  setTimeout(() => pourer.busy() || turn('close')(slot), 1000 * slot);
+  setTimeout(() => pourer.busy() || shut(slot), 1000 * slot);
 });
 
 // What the green and red LEDs show.
@@ -318,7 +324,7 @@ const leds = statusLeds.start(() => ({
 // give the servo time to turn.
 ['SIGTERM', 'SIGINT'].forEach((signal) =>
   process.on(signal, () => {
-    const wasPouring = pourer.stop('James was switched off');
+    pourer.stop('James was switched off');
     setTimeout(
       () => {
         leds.stop();
@@ -326,7 +332,7 @@ const leds = statusLeds.start(() => ({
         servos.releaseAll();
         process.exit(0);
       },
-      wasPouring ? 1000 : 0,
+      2000, // the arm may still be easing back
     );
   }),
 );

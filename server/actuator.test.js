@@ -26,7 +26,7 @@ test('times moves with the ramps included', () => {
   const c = {speedMmS: 100, accelMmS2: 100};
   expect(moveMs(c, 0, 200)).toBe(3000);
   expect(moveMs(c, 25, 0)).toBe(1000);
-  expect(estimateMs(config, [{positionMm: 100, doses: [4000, 4000]}], 8000, true)).toBeGreaterThan(18000);
+  expect(estimateMs(config, [{positionMm: 100, doses: [4000, 4000]}], [16000], true)).toBeGreaterThan(18000);
 });
 
 function fakeDriver(failOn) {
