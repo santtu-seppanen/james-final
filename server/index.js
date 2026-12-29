@@ -99,12 +99,12 @@ const PULSES = [
 // Fine tuning in degrees for each slot, for arms that don't sit quite level:
 // an arm goes on its spline only in steps of some 14 degrees.
 const TRIM_DEG = [21, -12, 26, -28, 15, -19];
-// How long an arm takes to turn, speeding up and slowing down; a slot not here
-// turns at full speed. On trial: servo 6, which swings.
-const EASE_MS = {5: 200};
+// How long an arm takes to turn, speeding up and slowing down: a plain jump
+// makes it swing, and a servo can't follow much faster than this.
+const EASE_MS = 100;
 // An open arm is powered until it is closed.
 const turn = (what) => (slot) =>
-  servos.move(servoPins[slot], PULSES[slot % 2][what] + Math.round(((TRIM_DEG[slot] || 0) * 2000) / 180), what !== 'close', EASE_MS[slot]);
+  servos.move(servoPins[slot], PULSES[slot % 2][what] + Math.round(((TRIM_DEG[slot] || 0) * 2000) / 180), what !== 'close', EASE_MS);
 
 const actuatorDataDir = process.env.JAMES_DATA_DIR ? DATA_DIR : '';
 const actuator = actuatorModule.loadConfig(actuatorDataDir);
