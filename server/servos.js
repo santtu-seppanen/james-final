@@ -7,9 +7,8 @@ const ROOT = '/sys/class/pwm';
 const PERIOD_MS = 20; // 50 Hz, what servos expect
 const QUIET_MS = 11; // into the period: every pulse is over long before
 const IDLE_MS = 2000; // then the pulses stop, so a servo at rest doesn't buzz
-// No servo turns more than 60 degrees from the start position, whatever it is
-// asked. (A 180 degree servo: 2000 us from 500 to 2500.)
-const START_US = 1400;
+// No servo turns more than 60 degrees from its middle, whatever it is asked. (A 180 degree servo: 2000 us from 500 to 2500.)
+const MID_US = 1400;
 const LIMIT_US = Math.floor((60 * 2000) / 180);
 
 function createServos(options) {
@@ -63,7 +62,7 @@ function createServos(options) {
   // Turns the servo to a pulse length in microseconds. A pin just taken into
   // use gets its permissions a moment later, hence the retries.
   function move(pin, wantedUs, triesLeft) {
-    const pulseUs = Math.min(Math.max(wantedUs, START_US - LIMIT_US), START_US + LIMIT_US);
+    const pulseUs = Math.min(Math.max(wantedUs, MID_US - LIMIT_US), MID_US + LIMIT_US);
     const tries = triesLeft === undefined ? 5 : triesLeft;
     clearTimeout(idle[pin]);
     betweenPulses(pin, () => {
@@ -107,4 +106,4 @@ function createServos(options) {
   return {move, release, problem, releaseAll: () => Object.keys(channels).forEach(release)};
 }
 
-module.exports = {createServos, START_US};
+module.exports = {createServos};

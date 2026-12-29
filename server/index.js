@@ -22,8 +22,7 @@ const {createPourer, Stopped, OPEN_MS} = require('./pourer');
 const {watchNetwork} = require('./network');
 const pourOrder = require('./pourOrder');
 const servoPins = Object.values(require('./servos_config.json'));
-const {createServos, START_US} = require('./servos');
-const servos = createServos();
+const servos = require('./servos').createServos();
 const shots = require('./shots');
 const {createStats} = require('./stats');
 const statusLeds = require('./status-leds');
@@ -95,7 +94,11 @@ const PULSES = [
   {open: 2000, hold: 1800, close: 1300},
   {open: 800, hold: 1000, close: 1500},
 ];
-const turn = (what) => (slot) => servos.move(servoPins[slot], PULSES[slot % 2][what]);
+// Fine tuning in degrees for each slot, for arms that don't sit quite level:
+// an arm goes on its spline only in steps of some 14 degrees.
+const TRIM_DEG = [0, 0, 0, 0, 0, 0];
+const turn = (what) => (slot) =>
+  servos.move(servoPins[slot], PULSES[slot % 2][what] + Math.round(((TRIM_DEG[slot] || 0) * 2000) / 180));
 
 const actuatorDataDir = process.env.JAMES_DATA_DIR ? DATA_DIR : '';
 const actuator = actuatorModule.loadConfig(actuatorDataDir);
@@ -292,9 +295,10 @@ function light(on, isRetry) {
 }
 light(0);
 
-// All closed to begin with, one at a time so they don't all draw current at once.
-servoPins.forEach((pin, i) => {
-  setTimeout(() => pourer.busy() || servos.move(pin, START_US), 1000 * i);
+// The start position is closed. One at a time, so they don't all draw current at
+// once.
+servoPins.forEach((pin, slot) => {
+  setTimeout(() => pourer.busy() || turn('close')(slot), 1000 * slot);
 });
 
 // What the green and red LEDs show.
