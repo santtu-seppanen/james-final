@@ -80,3 +80,55 @@ test('says which pin has no PWM', () => {
   expect(servos.problem([5])).toBeNull();
   expect(servos.problem([5, 6])).toMatch('GPIO 6');
 });
+
+test('eases from where the arm was, without a jump, and then rests', () => {
+  jest.useFakeTimers();
+  const fs = sysfs([12]);
+  const servos = createServos({fs});
+  const duties = () => fs.written.filter((w) => w.includes('duty')).map((w) => Number(w.split('=')[1]) / 1000);
+  servos.move(12, 1289, false, 350);
+  expect(duties()).toEqual([1289]); // nobody knows where it was
+  jest.advanceTimersByTime(3000);
+  fs.written.length = 0;
+  servos.move(12, 924, true, 350);
+  jest.advanceTimersByTime(400);
+  const opening = duties();
+  expect(opening[0]).toBe(1289);
+  expect(opening[opening.length - 1]).toBe(924);
+  opening.slice(1).forEach((us, i) => {
+    expect(us).toBeLessThanOrEqual(opening[i]);
+    expect(opening[i] - us).toBeLessThan(40);
+  });
+  servos.move(12, 1289, false, 350);
+  jest.advanceTimersByTime(100);
+  servos.move(12, 924, true, 350); // turned back half way: from there
+  const before = duties().pop();
+  jest.advanceTimersByTime(40);
+  expect(Math.abs(duties().pop() - before)).toBeLessThan(40);
+  servos.move(12, 1289, false, 350);
+  jest.advanceTimersByTime(2500);
+  expect(duties().pop()).toBe(1289);
+  expect(fs.written[fs.written.length - 1]).toBe('pwmchip0/pwm0/enable=0');
+  jest.useRealTimers();
+});
+
+test('goes quiet between two pulses however often it was moved', () => {
+  jest.useFakeTimers();
+  const fs = sysfs([5]);
+  const servos = createServos({fs});
+  const start = performance.now();
+  let end;
+  const write = fs.writeFileSync;
+  fs.writeFileSync = (path, value) => {
+    if (path.endsWith('enable') && value === '0') end = performance.now();
+    write(path, value);
+  };
+  servos.move(5, 1665, true);
+  jest.advanceTimersByTime(2003);
+  servos.move(5, 1500, true);
+  jest.advanceTimersByTime(1007);
+  servos.move(5, 1300);
+  jest.advanceTimersByTime(2100);
+  expect((end - start) % 20).toBeGreaterThanOrEqual(10);
+  jest.useRealTimers();
+});

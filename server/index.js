@@ -99,9 +99,12 @@ const PULSES = [
 // Fine tuning in degrees for each slot, for arms that don't sit quite level:
 // an arm goes on its spline only in steps of some 14 degrees.
 const TRIM_DEG = [21, -12, 26, -28, 15, -19];
+// How long an arm takes to turn, speeding up and slowing down; a slot not here
+// turns at full speed. On trial: servo 6, which swings.
+const EASE_MS = {5: 350};
 // An open arm is powered until it is closed.
 const turn = (what) => (slot) =>
-  servos.move(servoPins[slot], PULSES[slot % 2][what] + Math.round(((TRIM_DEG[slot] || 0) * 2000) / 180), what !== 'close');
+  servos.move(servoPins[slot], PULSES[slot % 2][what] + Math.round(((TRIM_DEG[slot] || 0) * 2000) / 180), what !== 'close', EASE_MS[slot]);
 
 const actuatorDataDir = process.env.JAMES_DATA_DIR ? DATA_DIR : '';
 const actuator = actuatorModule.loadConfig(actuatorDataDir);
@@ -172,6 +175,15 @@ function machineProblem() {
   return "The glass carriage isn't set up yet";
 }
 
+// Why these slots can't be opened, or null. JAMES_NO_SERVOS=1 pours without any
+// (tests, and trying things out on another computer).
+function servoProblem(slots) {
+  const problem = !process.env.JAMES_NO_SERVOS && servos.problem(slots.map((slot) => servoPins[slot]));
+  if (!problem) return null;
+  console.log(problem);
+  return "A bottle's servo isn't working";
+}
+
 // ---- Requests ----
 
 const app = express();
@@ -220,6 +232,8 @@ app.post('/drinkme', (req, res) => {
     positionMm: actuator.slotPositionsMm[slot],
     doses: dosesFor(pours, Number(bottles[slot].serving)),
   }));
+  const broken = servoProblem(stops.map((stop) => stop.slot));
+  if (broken) return refuse(res, broken);
   start(res, {id, name: recipe.friendlyname}, {stops});
 });
 
@@ -233,6 +247,8 @@ app.post('/shots', (req, res) => {
   const problem = machineProblem();
   if (problem) return refuse(res, problem);
   const {slot, bottle} = choice;
+  const broken = servoProblem([slot]);
+  if (broken) return refuse(res, broken);
   const positions = actuator.enabled
     ? actuatorModule.shotPositions(actuator, slot, shots.SHOT_COUNT)
     : new Array(shots.SHOT_COUNT).fill(null);

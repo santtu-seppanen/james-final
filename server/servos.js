@@ -19,6 +19,7 @@ function createServos(options) {
   const idle = {}; // BCM pin -> timer that ends the pulses
   const pending = {}; // BCM pin -> timer of a change waiting for its moment
   const startedAt = {}; // BCM pin -> when its first pulse began; none while at rest
+  const lastUs = {}; // BCM pin -> the pulse last asked for, kept while at rest
 
   // Each overlay instance is a pwmchip of its own; the device tree says which
   // pin it drives: <controller, pin, flags>, 4 bytes each.
@@ -49,9 +50,10 @@ function createServos(options) {
     return channels[pin];
   }
 
-  // The driver starts a new period at once when it is changed. In the middle of
-  // a pulse that would cut it short, and the servo would twitch: wait for the
-  // quiet part between two pulses.
+  // Switching the pulses off in the middle of one cuts it short, and the servo
+  // would twitch: wait for the quiet part between two. (A new pulse length is
+  // safe at any time: the driver takes it into use from the next period, and
+  // the rhythm goes on as it was. Measured on the pin.)
   function betweenPulses(pin, change) {
     clearTimeout(pending[pin]);
     if (startedAt[pin] === undefined) return change();
@@ -63,23 +65,42 @@ function createServos(options) {
   // use gets its permissions a moment later, hence the retries.
   // With stayOn the pulses go on until the next move: an arm holding an optic
   // open would sink without them.
-  function move(pin, wantedUs, stayOn, triesLeft) {
+  // With easeMs the arm speeds up and slows down over that time instead of
+  // jumping; the first move after a start always jumps, as nobody knows where
+  // the arm is.
+  function move(pin, wantedUs, stayOn, easeMs, triesLeft) {
     const pulseUs = Math.min(Math.max(wantedUs, MID_US - LIMIT_US), MID_US + LIMIT_US);
     const tries = triesLeft === undefined ? 5 : triesLeft;
     clearTimeout(idle[pin]);
-    betweenPulses(pin, () => {
+    let from;
+    let began;
+    const step = () => {
+      if (began === undefined) {
+        began = now();
+        from = easeMs && lastUs[pin] !== undefined ? lastUs[pin] : pulseUs;
+      }
+      const part = from === pulseUs ? 1 : Math.min((now() - began) / easeMs, 1);
+      const us = Math.round(from + (pulseUs - from) * part * part * (3 - 2 * part));
       try {
         const dir = channel(pin);
-        files.writeFileSync(dir + '/duty_cycle', String(pulseUs * 1000));
-        if (startedAt[pin] === undefined) files.writeFileSync(dir + '/enable', '1');
-        startedAt[pin] = now();
+        files.writeFileSync(dir + '/duty_cycle', String(us * 1000));
+        lastUs[pin] = us;
+        if (startedAt[pin] === undefined) {
+          files.writeFileSync(dir + '/enable', '1');
+          startedAt[pin] = now();
+        }
       } catch (e) {
-        if (tries > 0 && e.code) pending[pin] = wait(() => move(pin, pulseUs, stayOn, tries - 1), 100);
+        if (tries > 0 && e.code) pending[pin] = wait(() => move(pin, pulseUs, stayOn, easeMs, tries - 1), 100);
         else console.log('Servo on GPIO ' + pin + ': ' + e.message);
         return;
       }
+      if (part < 1) {
+        pending[pin] = wait(step, PERIOD_MS);
+        return;
+      }
       if (!stayOn) idle[pin] = wait(() => betweenPulses(pin, () => release(pin)), IDLE_MS);
-    });
+    };
+    betweenPulses(pin, step);
   }
 
   function release(pin) {
