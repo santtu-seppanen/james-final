@@ -57,9 +57,9 @@ sudo sed -i '/^# >>> James/,/^# <<< James/d; /^# Keeps the stepper driver/d; /^g
 sudo sed -i 's/^auto_initramfs=1/auto_initramfs=0/; s/^camera_auto_detect=1/camera_auto_detect=0/' $CONFIG
 # A steady CPU clock: the servo pulses are timed by software, and a changing
 # clock makes them jitter, which the servos buzz at.
-echo 'w /sys/devices/system/cpu/cpufreq/policy0/scaling_governor - - - - performance' |
-  sudo tee /etc/tmpfiles.d/james.conf > /dev/null
-sudo systemd-tmpfiles --create /etc/tmpfiles.d/james.conf
+# (Replaces the system's rule of the same name, which picks "ondemand".)
+echo 'KERNEL=="cpu*", SUBSYSTEM=="cpu", ATTR{cpufreq/scaling_governor}="performance"' |
+  sudo tee /etc/udev/rules.d/60-ondemand-governor.rules > /dev/null
 # Camera and video codec drivers, which nothing here uses.
 printf 'blacklist %s\n' bcm2835_codec bcm2835_v4l2 bcm2835_isp | sudo tee /etc/modprobe.d/james.conf > /dev/null
 # The boot partition is checked and mounted when something opens it, not at boot.
