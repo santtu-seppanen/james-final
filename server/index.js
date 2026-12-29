@@ -99,8 +99,9 @@ const PULSES = [
 // Fine tuning in degrees for each slot, for arms that don't sit quite level:
 // an arm goes on its spline only in steps of some 14 degrees.
 const TRIM_DEG = [21, -12, 26, -28, 15, -19];
+// An open arm is powered until it is closed.
 const turn = (what) => (slot) =>
-  servos.move(servoPins[slot], PULSES[slot % 2][what] + Math.round(((TRIM_DEG[slot] || 0) * 2000) / 180));
+  servos.move(servoPins[slot], PULSES[slot % 2][what] + Math.round(((TRIM_DEG[slot] || 0) * 2000) / 180), what !== 'close');
 
 const actuatorDataDir = process.env.JAMES_DATA_DIR ? DATA_DIR : '';
 const actuator = actuatorModule.loadConfig(actuatorDataDir);

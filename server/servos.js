@@ -61,7 +61,9 @@ function createServos(options) {
 
   // Turns the servo to a pulse length in microseconds. A pin just taken into
   // use gets its permissions a moment later, hence the retries.
-  function move(pin, wantedUs, triesLeft) {
+  // With stayOn the pulses go on until the next move: an arm holding an optic
+  // open would sink without them.
+  function move(pin, wantedUs, stayOn, triesLeft) {
     const pulseUs = Math.min(Math.max(wantedUs, MID_US - LIMIT_US), MID_US + LIMIT_US);
     const tries = triesLeft === undefined ? 5 : triesLeft;
     clearTimeout(idle[pin]);
@@ -72,11 +74,11 @@ function createServos(options) {
         if (startedAt[pin] === undefined) files.writeFileSync(dir + '/enable', '1');
         startedAt[pin] = now();
       } catch (e) {
-        if (tries > 0 && e.code) pending[pin] = wait(() => move(pin, pulseUs, tries - 1), 100);
+        if (tries > 0 && e.code) pending[pin] = wait(() => move(pin, pulseUs, stayOn, tries - 1), 100);
         else console.log('Servo on GPIO ' + pin + ': ' + e.message);
         return;
       }
-      idle[pin] = wait(() => betweenPulses(pin, () => release(pin)), IDLE_MS);
+      if (!stayOn) idle[pin] = wait(() => betweenPulses(pin, () => release(pin)), IDLE_MS);
     });
   }
 

@@ -40,6 +40,19 @@ test('turns the servo on the right pin and stops the pulses after a while', () =
   jest.useRealTimers();
 });
 
+test('keeps an open arm powered until it is closed', () => {
+  jest.useFakeTimers();
+  const fs = sysfs([5]);
+  const servos = createServos({fs});
+  servos.move(5, 1665, true);
+  jest.advanceTimersByTime(6000);
+  expect(fs.written).not.toContain('pwmchip0/pwm0/enable=0');
+  servos.move(5, 1300);
+  jest.advanceTimersByTime(2100);
+  expect(fs.written[fs.written.length - 1]).toBe('pwmchip0/pwm0/enable=0');
+  jest.useRealTimers();
+});
+
 test('only the last of two quick moves counts', () => {
   jest.useFakeTimers();
   const fs = sysfs([5]);
