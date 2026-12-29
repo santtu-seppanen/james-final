@@ -20,6 +20,7 @@ interface Props {
   // Starts the pour flow (which first asks for the glass).
   onPour: (recipe: Recipe) => void;
   onPower: () => void;
+  onSettings: () => void;
 }
 
 // The AI bartender is one more stop on the ring: pour it and James invents a drink.
@@ -35,7 +36,7 @@ const AI_ITEM: Recipe = {
 const SPIN_MS = 4000; // the ring turns by itself ...
 const PAUSE_MS = 12000; // ... except for this long after someone touches it
 
-export function HomeScreen({bottles, recipes, internet, focusDrink, onInvent, shotMode, onShotMode, onPour, onPower}: Props) {
+export function HomeScreen({bottles, recipes, internet, focusDrink, onInvent, shotMode, onShotMode, onPour, onPower, onSettings}: Props) {
   const [index, setIndex] = useState(() =>
     Math.max(0, recipes.filter((r) => availability(r, bottles).pourable).findIndex((r) => r.name === focusDrink)),
   );
@@ -103,9 +104,14 @@ export function HomeScreen({bottles, recipes, internet, focusDrink, onInvent, sh
           </span>
           Shot mode
         </button>
-        <button className="pill pill--power" onClick={onPower} aria-label="Shut down James">
-          <Icon name="power" size={24} />
-        </button>
+        <div className="pill-group">
+          <button className="pill" onClick={onSettings} aria-label="Show bottles and amounts">
+            <Icon name="gear" size={24} />
+          </button>
+          <button className="pill" onClick={onPower} aria-label="Shut down James">
+            <Icon name="power" size={24} />
+          </button>
+        </div>
       </div>
 
       <RecipeCarousel recipes={items} index={front} onIndex={(i) => (touch(), setIndex(i))} />

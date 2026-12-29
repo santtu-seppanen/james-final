@@ -6,6 +6,7 @@ import {humanPourError} from './pourError';
 import {shotBottleName} from './shots';
 import {AiDrinkScreen} from './components/AiDrinkScreen';
 import {HomeScreen} from './components/HomeScreen';
+import {BottlesDialog} from './components/BottlesDialog';
 import {PouringScreen} from './components/PouringScreen';
 import {DoneScreen} from './components/DoneScreen';
 import {GlassPrompt} from './components/GlassPrompt';
@@ -47,6 +48,7 @@ export default function App() {
   const [pour, setPour] = useState<PourResult | null>(null);
   const [pourError, setPourError] = useState<string | null>(null);
   const [askShutdown, setAskShutdown] = useState(false);
+  const [showBottles, setShowBottles] = useState(false);
   const [shuttingDown, setShuttingDown] = useState(false);
 
   useEffect(() => {
@@ -232,7 +234,9 @@ export default function App() {
         onShotMode={setShotMode}
         onPour={beginPour}
         onPower={() => setAskShutdown(true)}
+        onSettings={() => setShowBottles(true)}
       />
+      {showBottles && <BottlesDialog bottles={bottles} onClose={() => setShowBottles(false)} />}
       {askShutdown && (
         <ShutdownPrompt onStarted={() => setShuttingDown(true)} onCancel={() => setAskShutdown(false)} />
       )}

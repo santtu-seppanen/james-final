@@ -1023,10 +1023,10 @@ img {
   flex-wrap: nowrap;
 }
 
-/* In the margin right of the power button, so nothing moves when it comes or goes. */
+/* In the margin right of the power button group, so nothing moves when it comes or goes. */
 .home__offline {
   position: absolute;
-  right: 10px;
+  right: 4px;
   top: 32px;
   color: var(--warn);
 }
@@ -1039,11 +1039,61 @@ img {
   white-space: nowrap;
 }
 
-.home__top .pill--power {
+/* Settings and power share one wider base. */
+.pill-group {
+  display: flex;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+
+.home__top .pill-group .pill {
   width: 56px;
   padding: 0;
   justify-content: center;
-  background: var(--surface-3);
+  background: none;
+}
+
+/* What is in each slot, read only: levels are set from the backend. */
+.bottles {
+  width: calc(100% - 32px);
+  padding: 24px 20px;
+}
+
+.bottles__list {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.bottles__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--gap);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.bottles__name {
+  font-size: var(--fs-body);
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.bottles__amount {
+  font-size: var(--fs-small);
+  color: var(--text-2);
+  text-align: right;
+}
+
+.bottles__row--unused {
+  opacity: 0.5;
+}
+
+.bottles__row--low .bottles__amount {
+  color: var(--warn);
 }
 
 .pill--shot {

@@ -18,7 +18,7 @@ A browser window that is taller than wide shows it as it is.
 
 | Screen | File | Notes |
 | --- | --- | --- |
-| Home | `HomeScreen.tsx`, `RecipeCarousel.tsx` | A ring of drinks; only what can be poured now. Surprise me, shot mode, power. |
+| Home | `HomeScreen.tsx`, `RecipeCarousel.tsx` | A ring of drinks; only what can be poured now. Surprise me, shot mode, bottles (gear, read only), power. |
 | AI drink | `AiDrinkScreen.tsx` | A drink James has just invented: add it to the menu or not. |
 | Pouring | `GlassPrompt.tsx`, `PouringScreen.tsx`, `BottleStrip.tsx` | Asks for the glass, then counts down and shows the open optic. Stop closes it. |
 | Done | `DoneScreen.tsx` | What to add by hand; goes home by itself. |
