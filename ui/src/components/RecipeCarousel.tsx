@@ -2,6 +2,7 @@ import {useContext, useLayoutEffect, useMemo, useRef, useState} from 'preact/hoo
 import {StageRotation} from '../stageRotation';
 import type {Recipe} from '../types';
 import {recipeImage} from '../images';
+import {useSpring} from '../spring';
 import {PX_PER_DRINK, drinksFor} from '../swipe';
 import {drinkColor, rgbString} from '../drinkColor';
 import {Icon} from './Icon';
@@ -20,6 +21,11 @@ const TAP_SLOP_PX = 18;
 const GAP_FRACTION = 0.05; // empty space between neighbouring drinks, of the width
 const SCALE_MIN = 0.5;
 const SCALE_RANGE = 0.5;
+const FLING_S = 0.15; // a flick carries on as far as the finger would go in this time
+const MAX_FLING = 4; // drinks
+const MAX_SPEED = 8; // drinks a second handed to the ring when the finger lifts
+
+const wrap = (n: number, count: number) => ((n % count) + count) % count;
 
 // Where each drink sits on the ring, as an angle (0 = front, 2π = back round
 // to the front again). Drinks are placed one after another along the ellipse
@@ -68,13 +74,28 @@ export function RecipeCarousel({recipes, index, onIndex}: Props) {
   const stage = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({w: 0, h: 0});
   const rotation = useContext(StageRotation);
-  // While a finger is down the ring follows it: `drag` is how many drinks it has been turned.
-  const [drag, setDrag] = useState(0);
-  const [dragging, setDragging] = useState(false);
-  const finger = useRef<{start: number; moved: boolean; turned: number} | null>(null);
+  const finger = useRef<{start: number; from: number; moved: boolean; px: number; trail: {px: number; at: number}[]} | null>(null);
   const justDragged = useRef(false);
   const count = recipes.length;
   const hasCards = count > 0;
+  const front = hasCards ? wrap(index, count) : 0;
+  // Which drink is in front, counted round and round without wrapping, so the
+  // ring can be animated between any two of them.
+  const spin = useSpring(front);
+  const spun = useRef(count);
+
+  // Turns the shortest way to a drink chosen elsewhere (a tap, "surprise me").
+  useLayoutEffect(() => {
+    if (!hasCards) return;
+    if (spun.current !== count) {
+      spun.current = count;
+      spin.set(front);
+      return;
+    }
+    let turn = wrap(front - spin.target(), count);
+    if (turn > count / 2) turn -= count;
+    if (turn !== 0) spin.to(spin.target() + turn);
+  }, [front, count]);
 
   useLayoutEffect(() => {
     const el = stage.current;
@@ -106,41 +127,50 @@ export function RecipeCarousel({recipes, index, onIndex}: Props) {
     );
   }
 
-  const front = ((index % count) + count) % count;
-  const position = front - drag; // fractional while dragging
+  const position = spin.position; // fractional while turning
   const current = recipes[front];
 
   // Along the portrait horizontal, whatever the screen is doing underneath.
   const along = (e: PointerEvent) => (rotation === 90 ? e.clientY : rotation === 270 ? -e.clientY : e.clientX);
 
   function onPointerDown(e: PointerEvent) {
-    finger.current = {start: along(e), moved: false, turned: 0};
+    // A finger on a turning ring catches it where it is.
+    finger.current = {start: along(e), from: spin.hold(), moved: false, px: 0, trail: [{px: 0, at: e.timeStamp}]};
   }
   function onPointerMove(e: PointerEvent) {
     const f = finger.current;
     if (!f) return;
-    const d = along(e) - f.start;
-    if (Math.abs(d) > TAP_SLOP_PX) f.moved = true;
-    if (f.moved) {
-      f.turned = d / PX_PER_DRINK;
-      setDragging(true);
-      setDrag(f.turned);
-    }
+    f.px = along(e) - f.start;
+    f.trail.push({px: f.px, at: e.timeStamp});
+    while (f.trail.length > 2 && e.timeStamp - f.trail[0].at > 100) f.trail.shift();
+    if (Math.abs(f.px) > TAP_SLOP_PX) f.moved = true;
+    // Less the slop, so the ring doesn't jump when the drag begins.
+    if (f.moved) spin.set(f.from - (f.px - Math.sign(f.px) * Math.min(Math.abs(f.px), TAP_SLOP_PX)) / PX_PER_DRINK);
   }
   // The kiosk's browser calls a quick swipe off (pointercancel) just before the
   // finger lifts, so that ends one like any other.
-  function onPointerEnd() {
+  function onPointerEnd(e: PointerEvent) {
     const f = finger.current;
     finger.current = null;
     if (!f) return;
-    if (f.moved) {
-      onIndex((((front - drinksFor(f.turned * PX_PER_DRINK) % count) + count) % count));
-      // Swallow the click that follows a drag.
-      justDragged.current = true;
-      window.setTimeout(() => (justDragged.current = false), 50);
+    if (!f.moved) {
+      // Only a touch: back to the drink in front, the shortest way.
+      let turn = wrap(front - Math.round(f.from), count);
+      if (turn > count / 2) turn -= count;
+      spin.to(Math.round(f.from) + turn);
+      return;
     }
-    setDrag(0);
-    setDragging(false);
+    // px a second over the last moments; nothing if the finger had stopped.
+    const first = f.trail[0];
+    const last = f.trail[f.trail.length - 1];
+    const speed = e.timeStamp - last.at > 80 || last.at === first.at ? 0 : ((last.px - first.px) * 1000) / (last.at - first.at);
+    const turns = Math.max(-MAX_FLING, Math.min(MAX_FLING, drinksFor(f.px + speed * FLING_S)));
+    const target = Math.round(f.from) - turns;
+    spin.to(target, Math.max(-MAX_SPEED, Math.min(MAX_SPEED, -speed / PX_PER_DRINK)));
+    onIndex(wrap(target, count));
+    // Swallow the click that follows a drag.
+    justDragged.current = true;
+    window.setTimeout(() => (justDragged.current = false), 50);
   }
 
   return (
@@ -174,7 +204,6 @@ export function RecipeCarousel({recipes, index, onIndex}: Props) {
                   transform: `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${scale})`,
                   opacity: isFront ? 1 : 0.6 + 0.4 * depth,
                   zIndex: Math.round(depth * 100),
-                  transition: dragging ? 'none' : undefined,
                 }}
                 tabIndex={isFront ? -1 : 0}
                 onClick={() => {

@@ -378,7 +378,6 @@ img {
   border: 0;
   background: none;
   aspect-ratio: 1;
-  transition: transform 0.45s ease-out, opacity 0.45s ease-out;
 }
 
 .orbit__card img {
