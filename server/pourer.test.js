@@ -23,18 +23,18 @@ const stop = (slot, ...openMs) => ({slot, positionMm: 100 * slot, doses: openMs.
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
-test('one optic at a time, twelve seconds each, a part dose held shorter', async () => {
+test('one optic at a time, ten seconds each, a part dose held shorter', async () => {
   const {pourer, log} = setUp();
   const plan = {stops: [stop(1, 4000, 2000), stop(0, 4000)]};
-  expect(pourer.estimateMs(plan)).toBe(36000);
+  expect(pourer.estimateMs(plan)).toBe(30000);
   const done = pourer.pour(plan);
   expect(pourer.busy()).toBe(true);
-  await jest.advanceTimersByTimeAsync(36000);
+  await jest.advanceTimersByTimeAsync(30000);
   await done;
   expect(log).toEqual([
     '0 open 1', '2000 hold 1', '4000 close 1',
-    '12000 open 1', '13000 hold 1', '14000 close 1',
-    '24000 open 0', '26000 hold 0', '28000 close 0',
+    '10000 open 1', '11000 hold 1', '12000 close 1',
+    '20000 open 0', '22000 hold 0', '24000 close 0',
   ]);
   expect(pourer.busy()).toBe(false);
 });
@@ -53,11 +53,11 @@ test('stopping closes the open optic at once and pours nothing more', async () =
 test('shots move the belt between glasses, not after the last one', async () => {
   const {pourer, log} = setUp();
   const plan = {belt: true, stops: [stop(0, 4000), stop(0, 4000)]};
-  expect(pourer.estimateMs(plan)).toBe(27000);
+  expect(pourer.estimateMs(plan)).toBe(23000);
   const done = pourer.pour(plan);
-  await jest.advanceTimersByTimeAsync(27000);
+  await jest.advanceTimersByTimeAsync(23000);
   await done;
-  expect(log.filter((l) => /open|belt/.test(l))).toEqual(['0 open 0', '12000 belt', '15000 open 0']);
+  expect(log.filter((l) => /open|belt/.test(l))).toEqual(['0 open 0', '10000 belt', '13000 open 0']);
 });
 
 test('with the carriage, stopping also stops the motor and lets go of it', async () => {

@@ -56,7 +56,7 @@ test('pours, refuses a second pour, stops, and logs what went into the glass', a
     }
   })().catch(() => {});
 
-  expect(await post('/drinkme', {drink: 'shot'})).toEqual({success: true, pourTime: 24000});
+  expect(await post('/drinkme', {drink: 'shot'})).toEqual({success: true, pourTime: 20000});
   expect((await post('/drinkme', {drink: 'shot'})).error).toMatch('still pouring');
   expect(await (await fetch(url('/api/version'))).json()).toMatchObject({pouring: true});
   expect(await post('/api/stop')).toEqual({stopped: true});

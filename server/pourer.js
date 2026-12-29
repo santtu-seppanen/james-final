@@ -6,8 +6,8 @@
 // pouring order.
 const actuatorModule = require('./actuator');
 
-const DOSE_MS = 12000; // an open optic, and time for it to drain and refill
-const OPEN_MS = 8000; // a full dose
+const DOSE_MS = 10000; // an open optic, and time for it to drain and refill
+const OPEN_MS = 6000; // a full dose
 
 class Stopped extends Error {}
 
