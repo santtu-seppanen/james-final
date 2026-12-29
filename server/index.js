@@ -101,7 +101,7 @@ const PULSES = [
 const TRIM_DEG = [21, -12, 26, -28, 15, -19];
 // How long an arm takes to turn, speeding up and slowing down; a slot not here
 // turns at full speed. On trial: servo 6, which swings.
-const EASE_MS = {5: 350};
+const EASE_MS = {5: 200};
 // An open arm is powered until it is closed.
 const turn = (what) => (slot) =>
   servos.move(servoPins[slot], PULSES[slot % 2][what] + Math.round(((TRIM_DEG[slot] || 0) * 2000) / 180), what !== 'close', EASE_MS[slot]);
