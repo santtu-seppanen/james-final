@@ -24,6 +24,9 @@ const SCALE_RANGE = 0.5;
 const FLING_S = 0.15; // a flick carries on as far as the finger would go in this time
 const MAX_FLING = 4; // drinks
 const MAX_SPEED = 8; // drinks a second handed to the ring when the finger lifts
+// Only this many drinks each side of the front one are drawn: the Pi has no GPU
+// help, and the small ones at the back cost as much to move.
+const SHOWN_EACH_SIDE = 3;
 
 const wrap = (n: number, count: number) => ((n % count) + count) % count;
 
@@ -83,6 +86,7 @@ export function RecipeCarousel({recipes, index, onIndex}: Props) {
   // ring can be animated between any two of them.
   const spin = useSpring(front);
   const spun = useRef(count);
+  const cards = useRef<(HTMLButtonElement | null)[]>([]);
 
   // Turns the shortest way to a drink chosen elsewhere (a tap, "surprise me").
   useLayoutEffect(() => {
@@ -117,6 +121,36 @@ export function RecipeCarousel({recipes, index, onIndex}: Props) {
     [count, imageSize, gap, radiusY, size.w],
   );
 
+  // Puts every drink where it belongs when `position` drinks have gone by
+  // (fractional while turning). Written straight to the elements: rendering the
+  // whole ring again for every frame is too slow on the Pi.
+  function draw(position: number) {
+    for (let i = 0; i < count; i++) {
+      const card = cards.current[i];
+      if (!card) continue;
+      // How many drinks round the ring this one is from the front, then the
+      // angle between the two slots it is between.
+      const slot = wrap(i - position, count);
+      const shown = Math.min(slot, count - slot) <= SHOWN_EACH_SIDE + 0.5;
+      card.style.visibility = shown ? '' : 'hidden';
+      if (!shown) continue;
+      const j = Math.min(Math.floor(slot), count - 1);
+      const angle = ring.angles[j] + (ring.angles[j + 1] - ring.angles[j]) * (slot - j);
+      const depth = (Math.cos(angle) + 1) / 2; // 1 at the front, 0 at the back
+      const x = Math.sin(angle) * ring.radiusX;
+      const y = (Math.cos(angle) - 0.35) * radiusY;
+      const scale = SCALE_MIN + SCALE_RANGE * depth;
+      card.style.transform = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${scale})`;
+      card.style.opacity = i === front ? '1' : String(0.6 + 0.4 * depth);
+      card.style.zIndex = String(Math.round(depth * 100));
+    }
+  }
+  // After every render, and on every frame of a turn.
+  useLayoutEffect(() => {
+    spin.onFrame = draw;
+    draw(spin.value());
+  });
+
   if (count === 0) {
     return (
       <div className="empty-state" role="status">
@@ -127,7 +161,6 @@ export function RecipeCarousel({recipes, index, onIndex}: Props) {
     );
   }
 
-  const position = spin.position; // fractional while turning
   const current = recipes[front];
 
   // Along the portrait horizontal, whatever the screen is doing underneath.
@@ -184,27 +217,15 @@ export function RecipeCarousel({recipes, index, onIndex}: Props) {
         onPointerCancel={onPointerEnd}>
         {size.w > 0 &&
           recipes.map((recipe, i) => {
-            // How many drinks round the ring this one is from the front, then
-            // the angle between the two slots it is between.
-            const slot = (((i - position) % count) + count) % count;
-            const j = Math.min(Math.floor(slot), count - 1);
-            const angle = ring.angles[j] + (ring.angles[j + 1] - ring.angles[j]) * (slot - j);
-            const depth = (Math.cos(angle) + 1) / 2; // 1 at the front, 0 at the back
-            const x = Math.sin(angle) * ring.radiusX;
-            const y = (Math.cos(angle) - 0.35) * radiusY;
-            const scale = SCALE_MIN + SCALE_RANGE * depth;
             const isFront = i === front;
             return (
               <button
                 key={recipe.name ?? recipe.friendlyname}
-                className={`orbit__card${isFront ? ' orbit__card--front' : ''}`}
-                style={{
-                  ['--drink' as string]: rgbString(drinkColor(recipe)),
-                  width: `${imageSize}px`,
-                  transform: `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${scale})`,
-                  opacity: isFront ? 1 : 0.6 + 0.4 * depth,
-                  zIndex: Math.round(depth * 100),
+                ref={(card) => {
+                  cards.current[i] = card;
                 }}
+                className={`orbit__card${isFront ? ' orbit__card--front' : ''}`}
+                style={{['--drink' as string]: rgbString(drinkColor(recipe)), width: `${imageSize}px`}}
                 tabIndex={isFront ? -1 : 0}
                 onClick={() => {
                   if (!justDragged.current && !isFront) onIndex(i);

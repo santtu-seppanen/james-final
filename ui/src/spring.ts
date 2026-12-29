@@ -1,55 +1,64 @@
-import {useEffect, useRef, useState} from 'preact/hooks';
+import {useEffect, useState} from 'preact/hooks';
 
 // A number that moves to its target like a weight on a critically damped
 // spring: it keeps the speed it was given, slows down softly and never
 // overshoots from rest. Exact for any frame length, so a slow frame on the Pi
 // only skips ahead.
+//
+// Nothing is re-rendered as it moves: `onFrame` is told each new value and
+// draws it itself.
 const STIFFNESS = 12; // 1/s: about 0.4 s to settle
 
-export function useSpring(initial: number) {
-  const [position, setPosition] = useState(initial);
-  const [spring] = useState(() => ({at: initial, speed: 0, goal: initial, frame: 0}));
-
-  const api = useRef({
-    target: () => spring.goal,
+function createSpring(initial: number) {
+  let at = initial;
+  let speed = 0;
+  let goal = initial;
+  let frame = 0;
+  const spring = {
+    onFrame: (_value: number) => {},
+    value: () => at,
+    target: () => goal,
+    stop: () => cancelAnimationFrame(frame),
     // Stops where it is and says where that is.
     hold() {
-      cancelAnimationFrame(spring.frame);
-      spring.speed = 0;
-      spring.goal = spring.at;
-      return spring.at;
+      cancelAnimationFrame(frame);
+      speed = 0;
+      goal = at;
+      return at;
     },
     set(value: number) {
-      cancelAnimationFrame(spring.frame);
-      spring.at = spring.goal = value;
-      spring.speed = 0;
-      setPosition(value);
+      cancelAnimationFrame(frame);
+      at = goal = value;
+      speed = 0;
+      spring.onFrame(at);
     },
-    to(goal: number, speed?: number) {
-      cancelAnimationFrame(spring.frame);
-      spring.goal = goal;
-      if (speed !== undefined) spring.speed = speed;
+    to(next: number, pushed?: number) {
+      cancelAnimationFrame(frame);
+      goal = next;
+      if (pushed !== undefined) speed = pushed;
       let before = performance.now();
       const step = (now: number) => {
         const dt = Math.min(Math.max(now - before, 0) / 1000, 0.05);
         before = now;
-        const off = spring.at - spring.goal;
-        const push = (spring.speed + STIFFNESS * off) * dt;
+        const off = at - goal;
+        const push = (speed + STIFFNESS * off) * dt;
         const decay = Math.exp(-STIFFNESS * dt);
-        spring.speed = (spring.speed - STIFFNESS * push) * decay;
-        spring.at = spring.goal + (off + push) * decay;
-        const done = Math.abs(spring.at - spring.goal) < 0.002 && Math.abs(spring.speed) < 0.02;
-        if (done) {
-          spring.at = spring.goal;
-          spring.speed = 0;
-        } else spring.frame = requestAnimationFrame(step);
-        setPosition(spring.at);
+        speed = (speed - STIFFNESS * push) * decay;
+        at = goal + (off + push) * decay;
+        if (Math.abs(at - goal) < 0.002 && Math.abs(speed) < 0.02) {
+          at = goal;
+          speed = 0;
+        } else frame = requestAnimationFrame(step);
+        spring.onFrame(at);
       };
-      spring.frame = requestAnimationFrame(step);
+      frame = requestAnimationFrame(step);
     },
-  }).current;
+  };
+  return spring;
+}
 
-  useEffect(() => () => cancelAnimationFrame(spring.frame), []);
-
-  return {position, ...api};
+export function useSpring(initial: number) {
+  const [spring] = useState(() => createSpring(initial));
+  useEffect(() => spring.stop, []);
+  return spring;
 }
