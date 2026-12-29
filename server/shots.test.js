@@ -1,4 +1,4 @@
-const {shotBottles} = require('./shots');
+const {isAlcohol, shotBottles} = require('./shots');
 
 describe('shotBottles', () => {
   const bottles = [
@@ -17,4 +17,12 @@ describe('shotBottles', () => {
   test('reports the servo slot', () => {
     expect(shotBottles(bottles).map((s) => s.slot)).toEqual([0, 3]);
   });
+});
+
+test('knows the soft bottles from the alcohol', () => {
+  const soft = ['syrup', 'orangejuice', 'lime juice', 'cranberry', 'tonic', 'coke', 'grenadine', 'orgeat', 'elderflower cordial', 'raspberry syrup'];
+  const alcohol = ['vodka', 'coffee liqueur', 'triplesec', 'raspberry liqueur', 'apricot brandy', 'creme de cacao', 'baileys', 'salmiakki', 'coconut rum'];
+  expect(soft.filter(isAlcohol)).toEqual([]);
+  expect(alcohol.filter((name) => !isAlcohol(name))).toEqual([]);
+  expect(shotBottles([{name: 'applejuice', serving: 25, capacity: 850}])).toEqual([]);
 });
